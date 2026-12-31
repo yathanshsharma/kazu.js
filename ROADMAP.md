@@ -29,13 +29,13 @@ kazu.js aims to give JavaScript the core of what NumPy gives Python: fast, corre
 
 - [ ] 2D arrays with NumPy-style broadcasting (`(k, 1)` against `(1, n)`)
 - [x] Reductions inside formulas: `sum`, `mean`, `amin`, `amax` (compensated sums, bit-identical across engines and threads)
-- [ ] Faster reductions: more lanes per pass, passes on several threads, no copy into WebAssembly memory (stage 2)
+- [ ] Faster reductions: more lanes per pass, passes on several threads, no copy into WebAssembly memory (stage 2). The native engine already does all three; the other engines don't yet
 - [ ] Reductions along an axis (`sum(x, axis=0)`), once 2D arrays exist
 
 ## Later: speed beyond one core
 
 - [x] Multi-core execution with worker threads and shared memory (automatic, with a capped override)
-- [ ] Optional native engine (`@kazujs/*` packages). Done so far: the engine itself (`native/`, in Rust), at least 2× as fast per core as WebAssembly on the Black-Scholes price, `sum` and softmax. Next: its own threads, Windows, Mac, then the packages
+- [ ] Optional native engine (`@kazujs/*` packages). Done so far: the engine itself (`native/`, in Rust), at least 2× as fast per core as WebAssembly on the Black-Scholes price, `sum` and softmax; and its own threads, without copies, for reductions too. Next: Windows, Mac, then the packages
 - [ ] Optional GPU backend, for very large arrays
 
 ## Much later: tables

@@ -89,9 +89,9 @@ export const threads: {
 	readonly max: number;
 	/** How many threads the most recent call used. */
 	readonly last: number;
-	/** Start the worker threads now; resolves once they're ready. Until then, calls use one thread. */
+	/** Start the worker threads now; resolves once they're ready. Until then, calls use one thread. The native engine doesn't need this: its threads start within the first call that wants them. */
 	ready(): Promise<void>;
-	/** Stop the worker threads and free their memory. They restart on the next large call. */
+	/** Stop the worker threads and the native engine's threads, and free their memory. They restart on the next large call. */
 	close(): Promise<void>;
 };
 

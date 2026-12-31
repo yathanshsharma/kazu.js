@@ -62,14 +62,19 @@ You don't need it to work on kazu: without the add-on, its tests are skipped. To
 ```
 npm run build:native
 npm test
-npm run bench:engines
+npm run bench:engines   # against the other engines, on one thread
+npm run bench:auto      # one thread against threads: 'auto'
 ```
+
+`cargo test` in `native/` tests the threads on their own.
 
 This writes `native/build/kazu-native-<platform>-<arch>.node`, which kazu then finds by itself. Built files stay out of git. Set `KAZU_NATIVE=0` to run without the add-on.
 
 - **Same bits.** The Rust code performs the same floating-point operations in the same order as `src/wasm/math.js`. Fused multiply-add is never used, because it rounds differently.
 - **Check, then run.** A mistake in native code can crash Node, so `native/src/lib.rs` and `Program::new` check every argument first. `test/native.test.js` passes bad ones on purpose.
 - **Shared constants.** `native/src/constants.rs` is written by `node native/tools/constants.mjs`; run it after changing a constant in `src/special/`.
+- **Its own threads.** `native/src/threads.rs` keeps helper threads that wait for work between calls. They read and write JavaScript's arrays directly, so native calls use neither the workers in `src/threads/` nor `kazu.shared`. Work is divided at multiples of 256 elements, and in reductions at every fourth block, so each element and each block is computed exactly as on one thread.
+- **How many threads.** `src/native/kernel.js` estimates each part of a call, and `NATIVE_HOT` and `NATIVE_COLD` in `src/threads/policy.js` say what handing out work costs. After changing either, `npm run bench:auto` must not show `'auto'` slower than one thread. Run it on a machine that is doing nothing else.
 - It needs a CPU with AVX2 for now. On others, kazu uses WebAssembly.
 
 ## Reference tests

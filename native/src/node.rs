@@ -201,8 +201,15 @@ pub unsafe fn export_function(env: Env, exports: Value, name: &CStr, function: C
 /// Adds a number to that object.
 pub unsafe fn export_number(env: Env, exports: Value, name: &CStr, number: f64) {
 	if let Some(node) = node() {
-		let mut value = core::ptr::null_mut();
-		(node.napi_create_double)(env, number, &mut value);
-		(node.napi_set_named_property)(env, exports, name.as_ptr(), value);
+		(node.napi_set_named_property)(env, exports, name.as_ptr(), self::number(env, number));
 	}
+}
+
+/// A JavaScript number.
+pub unsafe fn number(env: Env, number: f64) -> Value {
+	let mut value = core::ptr::null_mut();
+	if let Some(node) = node() {
+		(node.napi_create_double)(env, number, &mut value);
+	}
+	value
 }

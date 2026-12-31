@@ -1,4 +1,6 @@
 // Worker threads: automatic by default, { threads } to override (capped to the CPU).
+// The native engine has threads of its own, tested in native.test.js, so the tests
+// that need the workers name another engine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -16,6 +18,7 @@ function book(n, makeArray = (len) => new Float64Array(len)) {
 	for (let i = 0; i < n; i++) { S[i] = 50 + 100 * rand(); K[i] = 50 + 100 * rand(); T[i] = 0.05 + 2 * rand(); }
 	return { S, K, T, r: 0.03, v: 0.25 };
 }
+const engine = kazu.engine.wasm ? 'wasm' : 'js';
 const same = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 
 before(async () => { await kazu.threads.ready(); });
@@ -39,23 +42,23 @@ test('kazu.threads reports the cap and support', () => {
 
 test('an override is capped at run time to the CPU threads', { skip }, () => {
 	const s = book(20_000);
-	kazu.eval(CALL, s, { threads: kazu.threads.max * 50 });
+	kazu.eval(CALL, s, { threads: kazu.threads.max * 50, engine });
 	assert.equal(kazu.threads.last, kazu.threads.max);
-	kazu.eval(CALL, s, { threads: 2 });
+	kazu.eval(CALL, s, { threads: 2, engine });
 	assert.equal(kazu.threads.last, 2);
-	kazu.eval(CALL, s, { threads: 1 });
+	kazu.eval(CALL, s, { threads: 1, engine });
 	assert.equal(kazu.threads.last, 1);
 });
 
 test('the thread count never exceeds the number of elements', { skip }, () => {
-	kazu.eval('x * 2', { x: Float64Array.of(1, 2, 3) }, { threads: 64 });
+	kazu.eval('x * 2', { x: Float64Array.of(1, 2, 3) }, { threads: 64, engine });
 	assert.ok(kazu.threads.last <= 3);
 });
 
 test('auto uses one thread for small or cheap work and several for heavy work', { skip }, () => {
-	kazu.eval('a + b', { a: new Float64Array(1000), b: new Float64Array(1000) });
+	kazu.eval('a + b', { a: new Float64Array(1000), b: new Float64Array(1000) }, { engine });
 	assert.equal(kazu.threads.last, 1);
-	kazu.eval(CALL, book(200_000));
+	kazu.eval(CALL, book(200_000), { engine });
 	assert.ok(kazu.threads.last > 1, `used ${kazu.threads.last}`);
 });
 
@@ -65,42 +68,42 @@ test('threaded results are bit-identical to one thread', { skip }, () => {
 	// sizes that don't divide evenly, and fewer elements than threads
 	for (const n of [1, 2, 5, 997, 100_003]) {
 		const s = book(n);
-		const ref = kazu.eval(CALL, s, { threads: 1 });
-		for (const t of counts) assert.ok(same(kazu.eval(CALL, s, { threads: t }), ref), `n=${n} threads=${t}`);
+		const ref = kazu.eval(CALL, s, { threads: 1, engine });
+		for (const t of counts) assert.ok(same(kazu.eval(CALL, s, { threads: t, engine }), ref), `n=${n} threads=${t}`);
 	}
 });
 
 test('shared, ordinary and offset inputs all give the same result', { skip }, () => {
 	const n = 50_001;
 	const plain = book(n);
-	const ref = kazu.eval(CALL, plain, { threads: 1 });
+	const ref = kazu.eval(CALL, plain, { threads: 1, engine });
 	const sharedBook = book(n, shared);
-	assert.ok(same(kazu.eval(CALL, sharedBook, { threads: 4 }), ref), 'shared');
+	assert.ok(same(kazu.eval(CALL, sharedBook, { threads: 4, engine }), ref), 'shared');
 	const mixed = { ...plain, K: sharedBook.K };
-	assert.ok(same(kazu.eval(CALL, mixed, { threads: 4 }), ref), 'mixed');
+	assert.ok(same(kazu.eval(CALL, mixed, { threads: 4, engine }), ref), 'mixed');
 	// subarrays with a byte offset, shared and ordinary
 	const big = book(n + 10, shared);
 	const offset = { S: big.S.subarray(10), K: big.K.subarray(10), T: big.T.subarray(10), r: 0.03, v: 0.25 };
-	const offsetRef = kazu.eval(CALL, { S: Float64Array.from(offset.S), K: Float64Array.from(offset.K), T: Float64Array.from(offset.T), r: 0.03, v: 0.25 }, { threads: 1 });
-	assert.ok(same(kazu.eval(CALL, offset, { threads: 4 }), offsetRef), 'shared subarray');
+	const offsetRef = kazu.eval(CALL, { S: Float64Array.from(offset.S), K: Float64Array.from(offset.K), T: Float64Array.from(offset.T), r: 0.03, v: 0.25 }, { threads: 1, engine });
+	assert.ok(same(kazu.eval(CALL, offset, { threads: 4, engine }), offsetRef), 'shared subarray');
 	const plainBig = book(n + 10);
 	const plainOffset = { S: plainBig.S.subarray(10), K: plainBig.K.subarray(10), T: plainBig.T.subarray(10), r: 0.03, v: 0.25 };
-	assert.ok(same(kazu.eval(CALL, plainOffset, { threads: 4 }), offsetRef), 'ordinary subarray');
+	assert.ok(same(kazu.eval(CALL, plainOffset, { threads: 4, engine }), offsetRef), 'ordinary subarray');
 });
 
 test('out works for ordinary, shared and offset buffers', { skip }, () => {
 	const n = 30_000;
 	const s = book(n);
-	const ref = kazu.eval(CALL, s, { threads: 1 });
+	const ref = kazu.eval(CALL, s, { threads: 1, engine });
 	const plainOut = new Float64Array(n);
-	assert.equal(kazu.eval(CALL, s, plainOut, { threads: 4 }), plainOut);
+	assert.equal(kazu.eval(CALL, s, plainOut, { threads: 4, engine }), plainOut);
 	assert.ok(same(plainOut, ref), 'ordinary out');
 	const sharedOut = shared(n);
-	assert.equal(compile(CALL, { threads: 4 })(s, sharedOut), sharedOut);
+	assert.equal(compile(CALL, { threads: 4, engine })(s, sharedOut), sharedOut);
 	assert.ok(same(sharedOut, ref), 'shared out');
 	const host = shared(n + 3);
 	const offsetOut = host.subarray(3);
-	kazu.eval(CALL, s, offsetOut, { threads: 4 });
+	kazu.eval(CALL, s, offsetOut, { threads: 4, engine });
 	assert.ok(same(offsetOut, ref), 'offset out');
 	assert.deepEqual([...host.subarray(0, 3)], [0, 0, 0], 'nothing written before the offset');
 });
@@ -108,7 +111,7 @@ test('out works for ordinary, shared and offset buffers', { skip }, () => {
 test('steps that use only numbers, and scalar-only variables, work across threads', { skip }, () => {
 	const x = book(10_000).S;
 	const f = 'c = r * 2 + 1; y = x * c; y - c';
-	assert.ok(same(kazu.eval(f, { x, r: 0.5 }, { threads: 4 }), kazu.eval(f, { x, r: 0.5 }, { threads: 1 })));
+	assert.ok(same(kazu.eval(f, { x, r: 0.5 }, { threads: 4, engine }), kazu.eval(f, { x, r: 0.5 }, { threads: 1, engine })));
 });
 
 test('input errors are still reported when threads are requested', { skip }, () => {
@@ -134,11 +137,11 @@ test('shared() makes shared-memory arrays', () => {
 test('calls before the workers are ready run on one thread, then threads take over', { skip }, async () => {
 	await kazu.threads.close();
 	const s = book(200_000);
-	const ref = kazu.eval(CALL, s, { threads: 1 });
-	assert.ok(same(kazu.eval(CALL, s), ref));
+	const ref = kazu.eval(CALL, s, { threads: 1, engine });
+	assert.ok(same(kazu.eval(CALL, s, { engine }), ref));
 	assert.equal(kazu.threads.last, 1, 'pool still starting');
 	await kazu.threads.ready();
-	assert.ok(same(kazu.eval(CALL, s), ref));
+	assert.ok(same(kazu.eval(CALL, s, { engine }), ref));
 	assert.ok(kazu.threads.last > 1, 'pool ready');
 });
 
@@ -148,7 +151,7 @@ test('worker threads never keep a program from exiting', { skip }, () => {
 		import kazu from ${JSON.stringify('file://' + index)};
 		await kazu.threads.ready();
 		const x = new Float64Array(500000).fill(2);
-		const y = kazu.eval('ncdf(x) * exp(x)', { x }, { threads: 4 });
+		const y = kazu.eval('ncdf(x) * exp(x)', { x }, { threads: 4, engine: '${engine}' });
 		console.log(kazu.threads.last, y[0]);
 	`;
 	const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20_000 });

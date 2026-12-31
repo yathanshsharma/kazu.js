@@ -121,3 +121,18 @@ test('the cache stays within its limit and can be cleared', () => {
 	cache.clear();
 	assert.equal(cache.size, 0);
 });
+
+test('out may overlap an input at another position', () => {
+	// As in NumPy, the result is the same as without the overlap.
+	for (const engine of ['js', 'wasm', 'native'].filter((name) => name === 'js' || kazu.engine[name])) {
+		for (const shift of [-3, -1, 1, 2]) {
+			const buffer = Float64Array.from({ length: 1010 }, (_, i) => i);
+			const x = buffer.subarray(4, 1004);
+			const expected = kazu.eval('x * 2 + 1', { x }, { engine: 'js' });
+			const out = buffer.subarray(4 + shift, 1004 + shift);
+			assert.equal(kazu.eval('x * 2 + 1', { x }, out, { engine, threads: 2 }), out);
+			assert.deepEqual([...out], [...expected], `${engine}, shifted by ${shift}`);
+			assert.throws(() => kazu.eval('sum(x)', { x }, out, { engine }), TypeError);
+		}
+	}
+});

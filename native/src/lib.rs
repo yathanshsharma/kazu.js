@@ -1,9 +1,10 @@
 //! kazu's native engine: an add-on for Node, written in Rust.
 //!
 //! Start reading here. JavaScript (src/native/) turns a formula into a short
-//! list of steps, and this add-on runs them. It has two functions:
+//! list of steps, and this add-on runs them. It has three functions:
 //!     run      the element-wise part of a formula        program.rs
 //!     reduce   one pass of sum, amin and amax            reduce.rs
+//!     stop     ends the helper threads                   threads.rs
 //!
 //! The other files: math.rs (exp, log, erf, erfc, ncdf), simd.rs (four numbers
 //! at once), node.rs (talking to Node) and constants.rs (written by a script).
@@ -27,6 +28,7 @@ mod node;
 mod program;
 mod reduce;
 mod simd;
+mod threads;
 
 use node::{Arguments, Env, Value};
 use program::Program;
@@ -34,18 +36,27 @@ use reduce::{Kind, Reduction, BLOCK, SLOTS};
 
 /// Changes whenever the lists sent from JavaScript change meaning. kazu ignores
 /// an add-on whose number differs from FORMAT in src/native/load.js.
-const FORMAT: f64 = 1.0;
+const FORMAT: f64 = 2.0;
 
-/// run(code, numbers, temps, inputs, out): computes the element-wise part.
+/// run(code, numbers, temps, inputs, out, threads): computes the element-wise
+/// part, and returns the number of threads used.
 unsafe extern "C" fn run(env: Env, info: Value) -> Value {
-	if try_run(env, info).is_none() {
-		node::throw_type_error(env, c"kazu: invalid arguments for the native engine");
-	}
-	core::ptr::null_mut() // undefined, in JavaScript
+	number_or_error(env, try_run(env, info))
 }
 
-unsafe fn try_run(env: Env, info: Value) -> Option<()> {
-	let arguments = Arguments::<5>::read(env, info)?;
+/// Gives JavaScript the number, or throws a TypeError if there is none.
+unsafe fn number_or_error(env: Env, result: Option<usize>) -> Value {
+	match result {
+		Some(number) => node::number(env, number as f64),
+		None => {
+			node::throw_type_error(env, c"kazu: invalid arguments for the native engine");
+			core::ptr::null_mut() // undefined, in JavaScript
+		}
+	}
+}
+
+unsafe fn try_run(env: Env, info: Value) -> Option<usize> {
+	let arguments = Arguments::<6>::read(env, info)?;
 	let (numbers, number_count) = arguments.float64_array(1)?;
 	let numbers = core::slice::from_raw_parts(numbers, number_count);
 	let (out, n) = arguments.float64_array(4)?;
@@ -57,21 +68,18 @@ unsafe fn try_run(env: Env, info: Value) -> Option<()> {
 		numbers,
 		true,
 	)?;
-	program::run_all(&program, &inputs, out, n);
-	Some(())
+	Some(program::run_all(&program, &inputs, out, n, arguments.count(5)?))
 }
 
-/// reduce(code, numbers, temps, inputs, reductions, partials, n): one reduction
-/// pass. `reductions` holds two numbers each: the kind, and the argument's register.
+/// reduce(code, numbers, temps, inputs, reductions, partials, n, threads): one
+/// reduction pass, and returns the number of threads used. `reductions` holds
+/// two numbers each: the kind, and the argument's register.
 unsafe extern "C" fn reduce(env: Env, info: Value) -> Value {
-	if try_reduce(env, info).is_none() {
-		node::throw_type_error(env, c"kazu: invalid arguments for the native engine");
-	}
-	core::ptr::null_mut()
+	number_or_error(env, try_reduce(env, info))
 }
 
-unsafe fn try_reduce(env: Env, info: Value) -> Option<()> {
-	let arguments = Arguments::<7>::read(env, info)?;
+unsafe fn try_reduce(env: Env, info: Value) -> Option<usize> {
+	let arguments = Arguments::<8>::read(env, info)?;
 	let (numbers, number_count) = arguments.float64_array(1)?;
 	let numbers = core::slice::from_raw_parts(numbers, number_count);
 	let n = arguments.count(6)?;
@@ -102,9 +110,20 @@ unsafe fn try_reduce(env: Env, info: Value) -> Option<()> {
 	if partial_count < needed {
 		return None;
 	}
-	let partials = core::slice::from_raw_parts_mut(partials, partial_count);
-	reduce::reduce_all(&program, &inputs, &reductions, partials, n);
-	Some(())
+	Some(reduce::reduce_all(
+		&program,
+		&inputs,
+		&reductions,
+		partials,
+		n,
+		arguments.count(7)?,
+	))
+}
+
+/// stop(): ends the helper threads. The next call that needs them starts new ones.
+unsafe extern "C" fn stop(_env: Env, _info: Value) -> Value {
+	threads::stop();
+	core::ptr::null_mut()
 }
 
 /// Node calls this when it loads the add-on. On a CPU without AVX2 the add-on
@@ -115,6 +134,7 @@ pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Va
 		node::export_number(env, exports, c"format", FORMAT);
 		node::export_function(env, exports, c"run", run);
 		node::export_function(env, exports, c"reduce", reduce);
+		node::export_function(env, exports, c"stop", stop);
 	}
 	exports
 }

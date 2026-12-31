@@ -20,6 +20,7 @@
 
 use crate::math;
 use crate::simd::*;
+use crate::threads::{self, Parts, SharedAddress};
 
 /// Elements per chunk: 2 KB per value. A multiple of 4.
 pub const CHUNK: usize = 256;
@@ -255,13 +256,34 @@ unsafe fn run_step(operation: Operation, to: *mut f64, a: *const f64, b: *const 
 }
 
 /// The element-wise part of a formula: runs the program over all `n` elements
-/// and writes the results to `out`.
+/// on up to `threads` threads, and writes the results to `out`. Returns how many
+/// threads were asked to help.
 ///
 /// Safety: every input and `out` must hold `n` elements, and the CPU must have AVX2.
-#[target_feature(enable = "avx2")]
-pub unsafe fn run_all(program: &Program, inputs: &[*const f64], out: *mut f64, n: usize) {
-	let mut workspace = Workspace::new(program);
-	for start in (0..n).step_by(CHUNK) {
-		workspace.run(inputs, start, CHUNK.min(n - start), out.add(start));
-	}
+pub unsafe fn run_all(program: &Program, inputs: &[*const f64], out: *mut f64, n: usize, threads: usize) -> usize {
+	let parts = Parts::new(n, CHUNK, threads);
+	let inputs = share(inputs);
+	let out = SharedAddress::new(out);
+	threads::run(threads, &parts, &|parts| {
+		// This runs once on every thread that helps.
+		let inputs = unshare(&inputs);
+		let mut workspace = Workspace::new(program);
+		while let Some(range) = parts.take() {
+			for start in range.clone().step_by(CHUNK) {
+				let len = CHUNK.min(range.end - start);
+				unsafe { workspace.run(&inputs, start, len, out.get().add(start)) };
+			}
+		}
+	})
+}
+
+/// The input addresses in a form that threads can share, and back.
+pub fn share(inputs: &[*const f64]) -> Vec<SharedAddress> {
+	inputs
+		.iter()
+		.map(|input| SharedAddress::new(input.cast_mut()))
+		.collect()
+}
+pub fn unshare(inputs: &[SharedAddress]) -> Vec<*const f64> {
+	inputs.iter().map(|input| input.get().cast_const()).collect()
 }

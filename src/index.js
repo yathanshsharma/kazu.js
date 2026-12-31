@@ -3,7 +3,8 @@
 //   parse.js            formula text -> syntax tree
 //   codegen.js          syntax tree -> JavaScript loop
 //   functions.js        the functions a formula may call
-//   threads/            worker-thread pool (Node only) and thread-count policy
+//   threads/            worker-thread pool (Node only) and thread-count policy (the native
+//                       engine has threads of its own, without workers)
 //   wasm/               the same loops as WebAssembly SIMD
 //   native/             the same steps in an optional prebuilt add-on (Rust, source in ../native)
 //                       engine: 'auto' picks the engine expected to be fastest
@@ -12,7 +13,7 @@
 import { parse } from './parse.js';
 import { collectNames, buildKernel, buildReducePass, estimateCost, stepVaries } from './codegen.js';
 import { planReductions, finish, BLOCK, SLOTS, GIVEN_REDUCTIONS } from './plan.js';
-import { normalizeThreads, chooseThreads, isSizeable } from './threads/policy.js';
+import { normalizeThreads, chooseThreads, isSizeable, HOT, COLD } from './threads/policy.js';
 import * as pool from './threads/pool.js';
 import * as wasm from './wasm/kernel.js';
 import * as native from './native/kernel.js';
@@ -78,6 +79,7 @@ export function compile(formula, options = {}) {
 			throw new RangeError(`kazu: out must be a Float64Array of length ${n}`);
 		}
 
+		const setting = callOptions?.threads === undefined ? defaultThreads : normalizeThreads(callOptions.threads);
 		const engineSetting = callOptions?.engine === undefined ? defaultEngine : normalizeEngine(callOptions.engine);
 		// One entry per array/scalar pattern, holding each engine's loop once built.
 		// null means building it failed, and 'auto' goes on to the next engine.
@@ -115,6 +117,19 @@ export function compile(formula, options = {}) {
 		if (engine === 'js' && built.js === undefined) built.js = buildKernel(program, names, isArray);
 		const kernel = built[engine];
 
+		// out may be one of the inputs. If it overlaps one at another position, writing
+		// would change values that are still to be read, so finish the result first.
+		if (out !== undefined && !built.scalar && values.some((v, j) => isArray[j] && v.buffer === out.buffer && v.byteOffset !== out.byteOffset
+			&& Math.abs(v.byteOffset - out.byteOffset) < 8 * n)) {
+			out.set(run(scope, undefined, callOptions));
+			return out;
+		}
+
+		// The native engine chooses its own thread count, for each pass and for the
+		// result. In the others, a pass always runs on one thread.
+		const isNative = engine === 'native';
+		let nativeThreads = 1; // the most it used
+
 		// Reductions, pass by pass (a worker gets them already computed).
 		let reds = callOptions?.[GIVEN_REDUCTIONS];
 		if (reds === undefined) {
@@ -125,7 +140,8 @@ export function compile(formula, options = {}) {
 					pass = built.passes[engine][p] = PASS_BUILDERS[engine](program, names, isArray, ids);
 				}
 				const acc = new Float64Array(Math.max(1, Math.ceil(n / BLOCK)) * ids.length * SLOTS);
-				pass(...values, ...reds, acc, n);
+				if (isNative) nativeThreads = Math.max(nativeThreads, pass(setting, ...values, ...reds, acc, n));
+				else pass(...values, ...reds, acc, n);
 				ids.forEach((id, q) => { reds[id] = finish(plan.reductions[id].fn, acc, q, ids.length, n); });
 			});
 		}
@@ -135,13 +151,20 @@ export function compile(formula, options = {}) {
 			if (built.js === undefined) built.js = buildKernel(program, names, isArray);
 			const one = new Float64Array(1);
 			built.js(...values, ...reds, one, 1);
-			lastThreads = 1;
+			if (isNative) native.callEnded();
+			lastThreads = nativeThreads;
 			lastEngine = engine;
 			return one[0];
 		}
+		if (isNative) {
+			if (out === undefined) out = new Float64Array(n);
+			lastThreads = Math.max(nativeThreads, kernel(setting, ...values, ...reds, out, n));
+			native.callEnded();
+			lastEngine = engine;
+			return out;
+		}
 
-		const setting = callOptions?.threads === undefined ? defaultThreads : normalizeThreads(callOptions.threads);
-		const threads = chooseThreads(setting, n, cost, pool.MAX_THREADS, pool.isHot());
+		const threads = chooseThreads(setting, n, cost, pool.MAX_THREADS, pool.isHot() ? HOT : COLD);
 		if (threads <= 1 || names.length + reds.length > pool.MAX_VARIABLES || !pool.poolReady()) {
 			lastThreads = 1;
 			lastEngine = engine;
@@ -249,8 +272,11 @@ export const threads = Object.freeze({
 	get last() { return lastThreads; },
 	/** Start the workers now and resolve once they're ready. */
 	ready: pool.ready,
-	/** Stop the workers and free their memory. They restart on the next large call. */
-	close: pool.close,
+	/** Stop the workers and the native engine's threads, and free their memory. They restart on the next large call. */
+	close() {
+		native.stopThreads();
+		return pool.close();
+	},
 });
 
 // Engine information.

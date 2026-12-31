@@ -8,7 +8,7 @@
 
 // Changes whenever the lists passed to the add-on change meaning (FORMAT in
 // native/src/lib.rs). An add-on with another number is left alone.
-const FORMAT = 1;
+const FORMAT = 2;
 
 function load() {
 	const proc = typeof process === 'object' && process !== null ? process : null;
@@ -32,6 +32,6 @@ function load() {
 	return { addon: null, reason };
 }
 
-// addon: { run, reduce }, or null; reason: why it's null, for error messages.
+// addon: { run, reduce, stop }, or null; reason: why it's null, for error messages.
 export const { addon, reason } = load();
 export const SUPPORTED = addon !== null;

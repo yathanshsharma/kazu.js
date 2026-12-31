@@ -6,11 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import kazu from '../src/index.js';
+import { parse } from '../src/parse.js';
 import { FUNCTIONS } from '../src/functions.js';
 import { BLOCK } from '../src/plan.js';
 import { addon, reason } from '../src/native/load.js';
-import { NATIVE_FUNCTIONS } from '../src/native/program.js';
+import { NATIVE_FUNCTIONS, buildProgram } from '../src/native/program.js';
 import { constantsFile } from '../native/tools/constants.mjs';
 
 const skip = kazu.engine.native ? false : `no native engine: ${reason}`;
@@ -229,26 +232,125 @@ test('long chains of steps stay quick to prepare', { skip }, () => {
 	allEngines(`${formula}s40 + x`, { x: Float64Array.from({ length: 300 }, random) });
 });
 
-test('worker threads can use the native engine', { skip: skip || (!kazu.threads.supported && 'threads not supported') }, async () => {
-	await kazu.threads.ready();
-	const n = 50_001;
-	const S = kazu.shared(Float64Array.from({ length: n }, () => 50 + 100 * random()));
-	const K = Float64Array.from({ length: n }, () => 50 + 100 * random());
-	const f = kazu.compile('d = log(S / K) / v; S * ncdf(d) - K * ncdf(d - v) + mean(S)');
-	const js = f({ S, K, v: 0.3 }, undefined, { threads: 1, engine: 'js' });
-	for (const engine of ['native', 'auto']) {
-		same(js, f({ S, K, v: 0.3 }, undefined, { threads: 4, engine }), `4 threads, ${engine}`);
-		assert.ok(kazu.threads.last > 1);
-		assert.equal(kazu.engine.last, 'native');
+// Two threads or more: the add-on's own threads. Counts above this machine's CPUs
+// are tested by calling the add-on directly, since kazu caps them.
+const NCDF_OF_X = buildProgram(parse('ncdf(x)'), ['x'], [true], [parse('ncdf(x)').result], true).code;
+const skipThreads = skip || (!kazu.threads.supported && 'threads not supported');
+
+test('results are identical at every thread count', { skip: skipThreads }, () => {
+	const formulas = [
+		'd = log(y / 2) / k; y * ncdf(d) - ncdf(d - k)', 'x * y + x', 'where(x > 0, exp(x), y)',
+		'sum(x)', 'amin(x) + amax(y) * mean(x * y)', 'm = mean(x); (x - m) / sqrt(mean((x - m) ** 2)) + amax(y)',
+	];
+	const lengths = [0, 1, 2, 255, 256, 257, 1000, 4 * BLOCK - 1, 4 * BLOCK, 4 * BLOCK + 1, 9 * BLOCK + 77, 100_003];
+	for (const n of lengths) {
+		// wildly different sizes, so a sum in another order would show
+		const x = Float64Array.from({ length: n }, () => (random() - 0.5) * 10 ** (random() * 30 - 15));
+		const y = Float64Array.from({ length: n }, () => random() * 9);
+		if (n > 300) { x[n - 1] = -0; y[7] = 1e-310; }
+		for (const formula of formulas) {
+			if (n === 0 && formula.includes('amax')) continue; // throws
+			const run = kazu.compile(formula, { engine: 'native' });
+			const js = run({ x, y, k: 0.4 }, undefined, { threads: 1, engine: 'js' });
+			for (const threads of [...Array(kazu.threads.max).keys()].slice(0, 8).map((t) => t + 1).concat('auto')) {
+				same(js, run({ x, y, k: 0.4 }, undefined, { threads }), `${formula}, n=${n}, threads=${threads}`);
+				assert.equal(kazu.engine.last, 'native');
+				assert.ok(kazu.threads.last <= (threads === 'auto' ? kazu.threads.max : threads));
+			}
+		}
 	}
+});
+
+test('more threads than CPUs, over and over, with pauses and restarts', { skip }, async () => {
+	const n = 20_000;
+	const x = Float64Array.from({ length: n }, () => random() * 6 - 3);
+	const none = new Float64Array(0);
+	const js = kazu.eval('ncdf(x)', { x }, { threads: 1, engine: 'js' });
+	const partials = new Float64Array(4 * Math.ceil(n / BLOCK)), expected = partials.slice();
+	const reduce = (into, threads) => addon.reduce(new Int32Array(0), none, 0, [x], Int32Array.from([0, 0]), into, n, threads);
+	reduce(expected, 1);
+	for (let i = 0; i < 600; i++) {
+		const threads = 1 + i % 13;
+		const buffer = new Float64Array(n + 2).fill(7);
+		const len = i % 3 ? n : i;
+		addon.run(NCDF_OF_X, none, 0, [x.subarray(0, len)], buffer.subarray(1, 1 + len), threads);
+		same(js.subarray(0, len), buffer.subarray(1, 1 + len), `call ${i}`);
+		assert.ok(buffer[0] === 7 && buffer[len + 1] === 7, 'wrote outside out');
+		partials.fill(7);
+		assert.equal(reduce(partials, threads), Math.min(threads, 2), 'two parts of four blocks');
+		same(expected, partials, `reduction ${i}`);
+		if (i % 100 === 50) addon.stop();
+		if (i % 100 === 99) await new Promise((resolve) => setTimeout(resolve, 2)); // the helpers fall asleep
+	}
+	addon.stop();
+	addon.stop();
+});
+
+test('threads: auto, the cap, and what kazu.threads.last reports', { skip: skipThreads }, async () => {
+	const x = Float64Array.from({ length: 300_000 }, random);
+	const { max } = kazu.threads;
+	kazu.eval('ncdf(x)', { x });
+	assert.ok(kazu.threads.last > 1, 'a long call uses several threads at once, with nothing to wait for');
+	kazu.eval('sum(exp(x))', { x });
+	assert.ok(kazu.threads.last > 1, 'reductions too');
+	kazu.eval('ncdf(x)', { x: x.subarray(0, 300) });
+	assert.equal(kazu.threads.last, 1, 'a short call uses one');
+	kazu.eval('ncdf(x)', { x }, { threads: max * 50 });
+	assert.equal(kazu.threads.last, max);
+	kazu.eval('ncdf(x)', { x }, { threads: 1 });
+	assert.equal(kazu.threads.last, 1);
+	kazu.eval('ncdf(x)', { x: x.subarray(0, 100) }, { threads: 2, engine: 'native' });
+	assert.equal(kazu.threads.last, 1, 'too short to divide');
+	assert.throws(() => kazu.eval('sum(x)', { x }, { threads: 0 }), RangeError);
 	await kazu.threads.close();
+	kazu.eval('ncdf(x)', { x }, { threads: 2 });
+	assert.equal(kazu.threads.last, 2, 'the threads start again after close()');
+	await kazu.threads.close();
+});
+
+test("several Node workers can share the add-on's threads", { skip: skipThreads }, async () => {
+	// kazu itself uses one thread inside a worker; here workers call the add-on directly.
+	const script = `
+		const { workerData: { x, js, code, addon: path }, parentPort } = require('node:worker_threads');
+		const addon = require(path);
+		const out = new Float64Array(x.length);
+		let wrong = 0;
+		for (let i = 0; i < 200; i++) {
+			addon.run(code, new Float64Array(0), 0, [x], out.fill(0), 4);
+			for (let k = 0; k < out.length; k++) if (out[k] !== js[k]) wrong++;
+			if (i % 50 === 0) addon.stop();
+		}
+		parentPort.postMessage(wrong);
+	`;
+	const x = Float64Array.from({ length: 5000 }, random);
+	const workerData = {
+		x, js: kazu.eval('ncdf(x)', { x }, { engine: 'js', threads: 1 }), code: NCDF_OF_X,
+		addon: fileURLToPath(new URL(`../native/build/kazu-native-${process.platform}-${process.arch}.node`, import.meta.url)),
+	};
+	const wrong = await Promise.all([1, 2, 3].map(() => new Promise((resolve, reject) => {
+		new Worker(script, { eval: true, workerData }).once('message', resolve).once('error', reject);
+	})));
+	assert.deepEqual(wrong, [0, 0, 0]);
+});
+
+test("the add-on's threads never keep a program from exiting", { skip: skipThreads }, () => {
+	for (const wait of ['', 'await new Promise((resolve) => setTimeout(resolve, 5));', 'process.exit(0);']) {
+		const script = `
+			import kazu from './src/index.js';
+			const y = kazu.eval('ncdf(x)', { x: new Float64Array(500000).fill(2) }, { threads: 4 });
+			console.log(kazu.engine.last, kazu.threads.last);
+			${wait}
+		`;
+		const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: new URL('..', import.meta.url), encoding: 'utf8', timeout: 20_000 });
+		assert.match(output, /^native [2-4]/);
+	}
 });
 
 test('the add-on refuses bad arguments instead of crashing', { skip }, () => {
 	const x = new Float64Array(8), out = new Float64Array(8), none = new Float64Array(0);
 	const code = (...numbers) => Int32Array.from(numbers);
 	const copy = code(0, -1, 0, 0, 0);
-	addon.run(copy, none, 0, [x], out); // valid
+	addon.run(copy, none, 0, [x], out, 1); // valid
 	const bad = [
 		[], [copy], [copy, none, 0, [x]], // too few arguments
 		[copy, none, 0, [x], out, 1], // too many
@@ -262,17 +364,20 @@ test('the add-on refuses bad arguments instead of crashing', { skip }, () => {
 		[code(0, 1, 0, 0, 0), none, 0, [x], out], [code(0, -2, 0, 0, 0), none, 0, [x], out], // no such target
 		[code(0, -1, 1, 0, 0), none, 0, [x], out], [code(0, -1, 0, -1, 0), none, 0, [x], out], [code(0, -1, 0, 0, 99), none, 0, [x], out], // no such source
 	];
-	for (const [i, args] of bad.entries()) assert.throws(() => addon.run(...args), TypeError, `run, case ${i}`);
+	for (const [i, args] of bad.entries()) assert.throws(() => addon.run(...args, 1), TypeError, `run, case ${i}`);
+	const badThreads = [-1, 1.5, NaN, '2', undefined, null];
+	for (const threads of badThreads) assert.throws(() => addon.run(copy, none, 0, [x], out, threads), TypeError, `run, ${threads} threads`);
 
 	const partials = new Float64Array(4), sumOfX = code(0, 0), nothing = code();
-	addon.reduce(nothing, none, 0, [x], sumOfX, partials, 8); // valid
+	addon.reduce(nothing, none, 0, [x], sumOfX, partials, 8, 1); // valid
 	for (const [i, args] of [
 		[], [nothing, none, 0, [x], sumOfX, partials],
 		[nothing, none, 0, [x], sumOfX, partials, 9], [nothing, none, 0, [x], sumOfX, partials, -1], [nothing, none, 0, [], sumOfX, partials, 8], // wrong length, no such register
 		[nothing, none, 0, [x], code(0), partials, 8], [nothing, none, 0, [x], code(3, 0), partials, 8], [nothing, none, 0, [x], code(0, 1), partials, 8],
 		[nothing, none, 0, [x], sumOfX, new Float64Array(3), 8], [nothing, none, 0, [x], sumOfX, none, 8], // no room
 		[copy, none, 0, [x], sumOfX, partials, 8], // a pass has no output array
-	].entries()) assert.throws(() => addon.reduce(...args), TypeError, `reduce, case ${i}`);
+	].entries()) assert.throws(() => addon.reduce(...args, 1), TypeError, `reduce, case ${i}`);
+	for (const threads of badThreads) assert.throws(() => addon.reduce(nothing, none, 0, [x], sumOfX, partials, 8, threads), TypeError, `reduce, ${threads} threads`);
 });
 
 test('the native source is not part of the npm package', () => {

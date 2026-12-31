@@ -129,7 +129,7 @@ const total = kazu.eval<number>('sum(w)', { w })   // TypeScript: say the result
 - **Sums are compensated** (Neumaier's method, in fixed blocks of 4,096 elements combined in order), so they are usually exact to the last digit: `sum` of `[1e16, 1, -1e16]` is 1, where a plain loop and NumPy give 0. On 100,000 copies of 0.1 kazu gives exactly 10000; NumPy gives 10000.000000000002. The result is the same for every engine and any number of threads.
 - **Edge cases follow NumPy:** NaN propagates, `sum` of an empty array is 0, `mean` is NaN, and `amin`/`amax` throw a `RangeError` ("of an empty array has no value").
 - The argument is computed for every element, so a plain number is counted once per element: with arrays of length `n`, `sum(2)` is `2 * n`.
-- Reductions run on one thread for now; the element-wise part of the formula after them still uses several.
+- Reductions run on one thread for now (on several in the native engine); the element-wise part of the formula after them still uses several.
 
 ### Multi-core
 
@@ -170,7 +170,7 @@ kazu.engine.last                              // 'js' or 'wasm': what the last c
 - **Faster where it matters.** The Black-Scholes price runs about 1.4–1.6× faster per core, and threads use the WebAssembly engine too.
 - **Browsers:** some browsers, Chrome among them, refuse to compile larger WebAssembly modules synchronously on the main thread. There, kazu quietly uses JavaScript.
 
-A third engine, a native add-on, is in development. It isn't published yet, and kazu works the same without it. See [CONTRIBUTING.md](CONTRIBUTING.md#the-native-engine).
+A third engine, a native add-on, is in development. It has its own threads, which use ordinary arrays without copying them. It isn't published yet, and kazu works the same without it. See [CONTRIBUTING.md](CONTRIBUTING.md#the-native-engine).
 
 Coming from NumPy, NumExpr or SciPy? See [NumPy → kazu.js](docs/numpy-to-kazu.md).
 

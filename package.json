@@ -23,6 +23,7 @@
     "build:native": "node native/tools/build.mjs",
     "bench": "node --expose-gc bench/run.mjs",
     "bench:engines": "node bench/engines.mjs",
+    "bench:auto": "node bench/auto.mjs",
     "bench:threads": "node bench/experiments/threads.mjs",
     "bench:dispatch": "node bench/dispatch.mjs"
   },
