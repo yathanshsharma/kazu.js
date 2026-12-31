@@ -1,6 +1,6 @@
 # WebAssembly SIMD experiment (Dec 14, 2026)
 
-A prototype, not part of the library. It tests whether 2-lane WebAssembly SIMD (`f64x2`) can make kazu's math faster while keeping results bit-identical to the JavaScript path.
+A prototype, not part of the library. It led to the WebAssembly engine in `src/wasm/`, which generates the same kind of kernel without `wabt`. It tests whether 2-lane WebAssembly SIMD (`f64x2`) can make kazu's math faster while keeping results bit-identical to the JavaScript path.
 
 | File | What it does |
 |---|---|

@@ -18,6 +18,7 @@ Tolerances are set just above the error measured when the case was added.
 """
 
 import json
+import math
 import platform
 import struct
 from datetime import date
@@ -126,6 +127,31 @@ CALL = f"S * ncdf({D1}) - K * exp(-r * T) * ncdf({D2})"
 CALL_STEPS = ("d1 = (log(S / K) + (r + 0.5 * v * v) * T) / (v * sqrt(T)); "
               "d2 = d1 - v * sqrt(T); "
               "S * ncdf(d1) - K * exp(-r * T) * ncdf(d2)")
+# Formula language v1: comparisons, logic, where, min/max/abs, powers. Drawn
+# after everything above, so the earlier cases' inputs don't change.
+SIGNED = [0.0, -0.0, np.inf, -np.inf, np.nan, 1.0, -1.0, 2.0, 5e-324, -1e-310]
+pairs = [(p, q) for p in SIGNED for q in SIGNED]
+la = np.concatenate([np.round(rng.normal(0, 2, 1500), 1), np.array([p for p, _ in pairs])])
+lb = np.concatenate([np.round(rng.normal(0, 2, 1500), 1), np.array([q for _, q in pairs])])
+lc = np.concatenate([np.where(rng.random(1500) < 0.3, 0.0, rng.normal(0, 1, 1500)), np.array([q for q, _ in pairs])])
+# Powers: positive bases across the range, exponents around 0, integer and half-integer
+# exponents (also with negative bases), and the special cases of IEEE pow.
+pb = np.concatenate([np.exp(rng.uniform(-20, 20, 1500)), -np.exp(rng.uniform(-5, 5, 300)),
+                     np.array([0.0, -0.0, 0.0, -0.0, 1.0, 1.0, -1.0, -1.0, np.inf, -np.inf, -np.inf, np.nan, 2.0, 0.5, 10.0, -8.0])])
+pe = np.concatenate([rng.uniform(-30, 30, 1500), rng.integers(-12, 13, 300) / np.where(rng.random(300) < 0.3, 2, 1),
+                     np.array([-1.0, -3.0, 3.0, 0.5, np.nan, np.inf, np.inf, 0.0, 3.0, -2.0, 0.5, 0.0, 1074.0, -1074.0, 308.0, 1.0 / 3.0])])
+pos_pb, pos_pe = pb[:1500], pe[:1500]
+
+# Reductions. rx, ry: ordinary data. hard: magnitudes from 1e-8 to 1e8 with
+# cancelling pairs, where a running sum loses digits.
+rx = rng.normal(1, 3, 1000)
+ry = rng.normal(0, 2, 1000)
+hard = rng.normal(0, 1, 1000) * 10.0 ** rng.uniform(-8, 8, 1000)
+hard[::2] = -hard[1::2] * (1 + rng.normal(0, 1e-6, 500))
+hard[:6] = [1e16, 1.0, -1e16, 3.0, -1e-300, 2.5e-301]
+def exact_sum(xs):
+    return math.fsum(xs)  # correctly rounded sum of the float64 values
+
 d1 = (np.log(S / K) + (r + 0.5 * v * v) * T) / (v * np.sqrt(T))
 d2 = d1 - v * np.sqrt(T)
 call = S * special.ndtr(d1) - K * np.exp(-r * T) * special.ndtr(d2)
@@ -174,11 +200,57 @@ with np.errstate(all="ignore"):
         dict(name="erfc_exact", formula="erfc(x)", arrays={"x": erf_x},
              expected=exact(mp.erfc, erf_x, {1.0: 0.0, -1.0: 2.0}),
              reference="exact (mpmath, 60 digits)", rtol=3 * EPS, atol=TINY,
-             note="Accuracy claim: measured max 1.69 eps against the exact value rounded to float64."),
+             note="Accuracy claim: measured max 1.37 eps against the exact value rounded to float64."),
         dict(name="ncdf_exact", formula="ncdf(x)", arrays={"x": ncdf_x},
              expected=exact(mp.ncdf, ncdf_x, {1.0: 1.0, -1.0: 0.0}),
              reference="exact (mpmath, 60 digits)", rtol=4 * EPS, atol=TINY,
-             note="Accuracy claim: measured max 2.30 eps against the exact value rounded to float64, including the far left tail."),
+             note="Accuracy claim: measured max 1.99 eps against the exact value rounded to float64, including the far left tail."),
+        dict(name="compare", formula="(a < b) + 2 * (a <= b) + 4 * (a > b) + 8 * (a >= b) + 16 * (a == b) + 32 * (a != b)",
+             arrays={"a": la, "b": lb},
+             expected=(1.0 * (la < lb) + 2 * (la <= lb) + 4 * (la > lb) + 8 * (la >= lb) + 16 * (la == lb) + 32 * (la != lb)),
+             reference="numpy comparisons", rtol=0, atol=0,
+             note="Every comparison as 1/0, packed into one number, over every pairing of 0, -0, +-inf, NaN, "
+                  "subnormals and ordinary values: must be bit-exact. NaN compares false except !=."),
+        dict(name="logic_where", formula="where(a > 0 && b > 0 || !c, a - b, a * b) + (a < b < c)",
+             arrays={"a": la, "b": lb, "c": lc},
+             expected=np.where(np.logical_or(np.logical_and(la > 0, lb > 0), np.logical_not(lc)), la - lb, la * lb)
+                      + 1.0 * np.logical_and(la < lb, lb < lc),
+             reference="numpy.where, logical_and/or/not", rtol=0, atol=0,
+             note="Logic treats any nonzero value, NaN included, as true, like NumPy; a < b < c chains as in Python. Must be bit-exact."),
+        dict(name="min_max_abs", formula="min(a, b) + 2 * max(a, c) - abs(b) + min(a, b, c) * max(b, c, a)",
+             arrays={"a": la, "b": lb, "c": lc},
+             expected=np.minimum(la, lb) + 2 * np.maximum(la, lc) - np.abs(lb) + np.minimum(np.minimum(la, lb), lc) * np.maximum(np.maximum(lb, lc), la),
+             reference="numpy.minimum, maximum, abs", rtol=0, atol=0,
+             note="NaN wins, as in NumPy. (On 0 against -0 NumPy may return either sign; kazu follows Math.min "
+                  "and Math.max, where -0 is below 0. The sum still matches, since the signs cancel.)"),
+        dict(name="square", formula="x ** 2 + -x**2 * 0.5", arrays={"x": la}, expected=np.square(la) + -np.square(la) * 0.5,
+             reference="numpy.square", rtol=0, atol=0,
+             note="x ** 2 is computed as x * x, which is exactly Math.pow(x, 2); -x**2 is -(x**2) as in Python. Must be bit-exact."),
+        dict(name="pow", formula="x ** y", arrays={"x": pb, "y": pe}, expected=np.power(pb, pe),
+             reference="numpy.power", rtol=2 * EPS, atol=TINY,
+             note="Math.pow (V8's fdlibm port) against NumPy's power: measured max 0.96 eps. Includes negative "
+                  "bases with integer exponents (NaN otherwise), zeros, infinities, NaN, overflow and underflow, "
+                  "and 1 ** NaN, 1 ** inf, (-1) ** inf, which are 1 as in NumPy (Math.pow gives NaN)."),
+        dict(name="pow_exact", formula="pow(x, y)", arrays={"x": pos_pb, "y": pos_pe},
+             expected=np.array([float(mp.power(mp.mpf(float(b)), mp.mpf(float(e)))) for b, e in zip(pos_pb, pos_pe)]),
+             reference="exact (mpmath, 60 digits)", rtol=2 * EPS, atol=TINY,
+             note="Accuracy claim for pow on positive bases: measured max 0.96 eps against the exact value rounded to float64."),
+        dict(name="sum_exact", formula="sum(x)", arrays={"x": hard}, expected=np.array([exact_sum(hard)]),
+             reference="exact (math.fsum)", rtol=0, atol=0,
+             note="Compensated summation on data spanning 1e-300 to 1e16 with cancelling pairs: kazu's sum is "
+                  "correctly rounded here (-190.596...). A running sum gives -191.596... and NumPy's sum -192.603..."),
+        dict(name="dot_exact", formula="sum(x * y)", arrays={"x": rx, "y": ry},
+             expected=np.array([exact_sum(rx * ry)]), reference="exact (math.fsum of the products)", rtol=0, atol=0,
+             note="A dot product without a temporary array: bit-exact against the correctly rounded sum of the products."),
+        dict(name="mean_min_max", formula="mean(x) + 1000 * amin(x) + 1e6 * amax(y)", arrays={"x": rx, "y": ry},
+             expected=np.array([np.mean(rx) + 1000 * np.min(rx) + 1e6 * np.max(ry)]), reference="numpy.mean, min, max",
+             rtol=2 * EPS, atol=0, note="Reductions mixed with arithmetic give one number: measured bit-exact against NumPy."),
+        dict(name="softmax", formula="e = exp(x - amax(x)); e / sum(e)", arrays={"x": rx},
+             expected=special.softmax(rx), reference="scipy.special.softmax", rtol=4 * EPS, atol=0,
+             note="Three passes: the max, the sum, then the result. Measured max 2.01 eps."),
+        dict(name="zscore", formula="m = mean(x); v = mean((x - m) ** 2); (x - m) / sqrt(v)", arrays={"x": rx},
+             expected=(rx - rx.mean()) / rx.std(), reference="numpy (x - x.mean()) / x.std()", rtol=0, atol=8 * EPS,
+             note="Standardized values; NumPy's pairwise sums differ from kazu's in the last bits, so compared absolutely."),
     ]
 
 # Inputs shared between cases are written once.

@@ -1,6 +1,8 @@
 // Black-Scholes call price: the full formula, with two normal CDFs.
 // JavaScript has no built-in normal CDF, so the handwritten loop uses kazu's
-// ncdf too; this measures the cost of the formula machinery, not of ncdf.
+// ncdf too. kazu's default engine runs this formula as WebAssembly SIMD, which
+// is why it can beat the handwritten loop; the 'JS engine' row forces the
+// JavaScript engine for comparison.
 import kazu, { compile } from '../src/index.js';
 import { ncdf } from '../src/special/ncdf.js';
 import { runBenchmark, map1, map2 } from './harness.mjs';
@@ -51,6 +53,7 @@ runBenchmark({
 	contenders: [
 		['handwritten loop', handwritten, true],
 		['kazu compiled + out', (s, out) => compiled(s, out), true],
+		['kazu compiled, JS engine', (s, out) => compiled(s, out, { engine: 'js' }), true],
 		['kazu, no steps', (s, out) => inline(s, out), true],
 		['kazu.eval', (s) => kazu.eval(formula, s, { threads: 1 }), false],
 		['kazu, auto threads', (s, out) => threaded(s, out), true],

@@ -4,31 +4,48 @@
 //   codegen.js          syntax tree -> JavaScript loop
 //   functions.js        the functions a formula may call
 //   threads/            worker-thread pool (Node only) and thread-count policy
+//   wasm/               the same loops as WebAssembly SIMD; 'auto' picks the engine expected to be faster
 //   index.js            public API: compile, evaluate (kazu.eval), shared, cache, threads
 
 import { parse } from './parse.js';
-import { collectNames, buildKernel, estimateCost } from './codegen.js';
+import { collectNames, buildKernel, buildReducePass, estimateCost, stepVaries } from './codegen.js';
+import { planReductions, finish, BLOCK, SLOTS, GIVEN_REDUCTIONS } from './plan.js';
 import { normalizeThreads, chooseThreads, isSizeable } from './threads/policy.js';
 import * as pool from './threads/pool.js';
+import * as wasm from './wasm/kernel.js';
 
 const isShared = (a) => pool.SUPPORTED && a.buffer instanceof SharedArrayBuffer;
 // Up to this many elements (1 MB), a threaded call without `out` computes into
 // scratch memory and returns a copy, instead of allocating a new shared result.
 const SMALL_RESULT = 131_072;
 let lastThreads = 1;
+let lastEngine = 'js';
+
+const ENGINES = new Set(['auto', 'js', 'wasm']);
+function normalizeEngine(engine) {
+	if (engine === undefined) return 'auto';
+	if (!ENGINES.has(engine)) throw new RangeError(`kazu: engine must be 'auto', 'js' or 'wasm', got ${String(engine)}`);
+	if (engine === 'wasm' && !wasm.SUPPORTED) throw new Error("kazu: engine 'wasm' needs WebAssembly with SIMD, which isn't available here");
+	return engine;
+}
 
 /**
  * Compile a formula into a reusable function: run(scope, out?, options?).
  * options.threads: 'auto' (default) or a number, capped to the CPU's threads.
+ * options.engine: 'auto' (default), 'js' or 'wasm'. Both engines give
+ * bit-identical results; 'auto' picks the one expected to be faster.
  */
 export function compile(formula, options = {}) {
 	if (typeof formula !== 'string') throw new TypeError('kazu: formula must be a string');
 	const defaultThreads = normalizeThreads(options.threads);
+	const defaultEngine = normalizeEngine(options.engine);
 	const program = parse(formula);
 	const names = collectNames(program);
 	const stepNames = program.steps.map((step) => step.name);
 	const cost = estimateCost(program);
-	const kernels = new Map(); // one generated loop per array/scalar pattern
+	const plan = planReductions(program); // sum, mean, amin, amax: computed in passes before the result
+	const redNames = plan.reductions.map((_, i) => `#r${i}`); // how workers receive reduction results
+	const kernels = new Map(); // array/scalar pattern -> { js, wasm } generated loops
 
 	return function run(scope, out, callOptions) {
 		if (scope === null || typeof scope !== 'object') throw new TypeError('kazu: pass the variables as an object, e.g. { a, b }');
@@ -53,19 +70,67 @@ export function compile(formula, options = {}) {
 			throw new RangeError(`kazu: out must be a Float64Array of length ${n}`);
 		}
 
-		const key = isArray.map(Number).join('');
-		let kernel = kernels.get(key);
-		if (!kernel) {
-			kernel = buildKernel(program, names, isArray);
-			kernels.set(key, kernel);
+		const engineSetting = callOptions?.engine === undefined ? defaultEngine : normalizeEngine(callOptions.engine);
+		// One entry per array/scalar pattern, holding each engine's loop once built.
+		// wasm: null means building it failed, and 'auto' stays on JavaScript.
+		// wasmFrom: 'auto' uses WebAssembly from this length up (Infinity: never).
+		const pattern = isArray.map(Number).join('');
+		let built = kernels.get(pattern);
+		if (built === undefined) {
+			const wasmFrom = wasm.SUPPORTED ? wasm.minLength(program, names, isArray) : Infinity;
+			// scalar: the result doesn't depend on any array (only on reductions and numbers)
+			const scalar = !stepVaries(program, names, isArray).readsArray(program.result);
+			built = { js: undefined, wasm: undefined, wasmFrom, scalar, passes: { js: [], wasm: [] } };
+			kernels.set(pattern, built);
+		}
+		let engine = engineSetting === 'wasm' || (engineSetting === 'auto' && n >= built.wasmFrom) ? 'wasm' : 'js';
+		if (engine === 'wasm' && (built.wasm === undefined || (built.wasm === null && engineSetting === 'wasm'))) {
+			try {
+				built.wasm = wasm.buildWasmKernel(program, names, isArray);
+			} catch (err) {
+				// For example, a browser that won't compile WebAssembly synchronously on its main thread
+				if (engineSetting === 'wasm') throw err;
+				built.wasm = null;
+			}
+		}
+		if (engine === 'wasm' && built.wasm === null) engine = 'js';
+		if (engine === 'js' && built.js === undefined) built.js = buildKernel(program, names, isArray);
+		const kernel = built[engine];
+
+		// Reductions, pass by pass (a worker gets them already computed).
+		let reds = callOptions?.[GIVEN_REDUCTIONS];
+		if (reds === undefined) {
+			reds = new Array(plan.reductions.length).fill(0);
+			plan.passes.forEach((ids, p) => {
+				let pass = built.passes[engine][p];
+				if (pass === undefined) {
+					pass = built.passes[engine][p] = engine === 'wasm'
+						? wasm.buildWasmReducePass(program, names, isArray, ids)
+						: buildReducePass(program, names, isArray, ids);
+				}
+				const acc = new Float64Array(Math.max(1, Math.ceil(n / BLOCK)) * ids.length * SLOTS);
+				pass(...values, ...reds, acc, n);
+				ids.forEach((id, q) => { reds[id] = finish(plan.reductions[id].fn, acc, q, ids.length, n); });
+			});
+		}
+		if (built.scalar) {
+			// The result is one number, e.g. 'sum(a * b)'.
+			if (out !== undefined) throw new TypeError('kazu: this formula gives a single number (its result is a reduction such as sum), so it takes no out array');
+			if (built.js === undefined) built.js = buildKernel(program, names, isArray);
+			const one = new Float64Array(1);
+			built.js(...values, ...reds, one, 1);
+			lastThreads = 1;
+			lastEngine = engine;
+			return one[0];
 		}
 
 		const setting = callOptions?.threads === undefined ? defaultThreads : normalizeThreads(callOptions.threads);
 		const threads = chooseThreads(setting, n, cost, pool.MAX_THREADS, pool.isHot());
-		if (threads <= 1 || names.length > pool.MAX_VARIABLES || !pool.poolReady()) {
+		if (threads <= 1 || names.length + reds.length > pool.MAX_VARIABLES || !pool.poolReady()) {
 			lastThreads = 1;
+			lastEngine = engine;
 			if (out === undefined) out = new Float64Array(n);
-			kernel(...values, out, n);
+			kernel(...values, ...reds, out, n);
 			if (pool.SUPPORTED && isSizeable(n, cost)) pool.markActive();
 			return out;
 		}
@@ -91,14 +156,15 @@ export function compile(formula, options = {}) {
 			copyResult = out === undefined;
 		}
 
-		pool.runParallel(formula, names, shared, target, n, threads, (start, end) => {
+		pool.runParallel(formula, [...names, ...redNames], [...shared, ...reds], target, n, threads, (start, end) => {
 			const len = end - start;
 			const slice = shared.map((v, j) => (isArray[j] ? v.subarray(start, end) : v));
-			kernel(...slice, target.subarray(start, end), len);
-		});
+			kernel(...slice, ...reds, target.subarray(start, end), len);
+		}, engineSetting);
 		if (copyResult) out = target.slice(); // an ordinary Float64Array the caller owns
 		else if (target !== out) out.set(target);
 		lastThreads = threads;
+		lastEngine = engine;
 		return out;
 	};
 }
@@ -171,5 +237,13 @@ export const threads = Object.freeze({
 	close: pool.close,
 });
 
-const kazu = { eval: evaluate, evaluate, compile, shared, cache, threads };
+// Engine information.
+export const engine = Object.freeze({
+	/** Whether WebAssembly with SIMD is available, so the 'wasm' engine can run. */
+	get wasm() { return wasm.SUPPORTED; },
+	/** The engine the most recent call used on this thread: 'js' or 'wasm'. */
+	get last() { return lastEngine; },
+});
+
+const kazu = { eval: evaluate, evaluate, compile, shared, cache, threads, engine };
 export default kazu;

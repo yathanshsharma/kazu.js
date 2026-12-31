@@ -1,4 +1,4 @@
-Python comparison | python 3.10.12 | numpy 2.2.6 | numexpr 2.14.1 (4 threads available) | linux | 2026-12-13T13:43:26+00:00
+Python comparison | python 3.10.12 | numpy 2.2.6 | scipy 1.15.3 | numexpr 2.14.1 (4 threads) | numba 0.68.1 (4 threads) | linux | 2026-12-14T08:11:59+00:00
 
 === d1: d1 = (log(S / K) + (r + 0.5 * v * v) * T) / (v * sqrt(T))
 kazu reference: d1-linux-node22.txt
@@ -6,62 +6,91 @@ kazu reference: d1-linux-node22.txt
 n = 1,000
 contender                          time/call  M elem/s  vs kazu 1 thread  vs kazu threads
 ---------------------------------  ---------  --------  ----------------  ---------------
-kazu, 1 thread (from Node)         9.4 µs     106       1.00×             1.00×          
-kazu, auto threads (from Node)     9.4 µs     106       1.00×             1.00×          
-kazu, auto threads, shared arrays  9.1 µs     110       0.97×             0.97×          
-numpy                              8.8 µs     113       0.94×             0.94×          
-numexpr, 1 thread                  19.4 µs    52        2.06×             2.06×          
-numexpr, all threads               19.8 µs    51        2.11×             2.11×          
+kazu, 1 thread (from Node)         10.7 µs    93        1.00×             1.23×          
+kazu, auto threads (from Node)     8.7 µs     115       0.81×             1.00×          
+kazu, auto threads, shared arrays  8.4 µs     119       0.79×             0.97×          
+kazu, max threads (from Node)      22.7 µs    44        2.12×             2.61×          
+kazu, max threads, shared arrays   6.5 µs     154       0.61×             0.75×          
+numpy                              9.0 µs     111       0.84×             1.04×          
+numexpr, 1 thread                  17.5 µs    57        1.63×             2.01×          
+numexpr, all threads               18.2 µs    55        1.70×             2.09×          
+numba, 1 thread                    5.4 µs     186       0.50×             0.62×          
+numba, all threads                 4.2 µs     238       0.39×             0.48×          
 
 n = 100,000
 contender                          time/call  M elem/s  vs kazu 1 thread  vs kazu threads
 ---------------------------------  ---------  --------  ----------------  ---------------
-kazu, 1 thread (from Node)         1.18 ms    85        1.00×             1.97×          
-kazu, auto threads (from Node)     598.1 µs   167       0.51×             1.00×          
-kazu, auto threads, shared arrays  493.1 µs   203       0.42×             0.82×          
-numpy                              928.5 µs   108       0.79×             1.55×          
-numexpr, 1 thread                  861.1 µs   116       0.73×             1.44×          
-numexpr, all threads               399.2 µs   250       0.34×             0.67×          
+kazu, 1 thread (from Node)         1.17 ms    85        1.00×             1.97×          
+kazu, auto threads (from Node)     592.7 µs   169       0.51×             1.00×          
+kazu, auto threads, shared arrays  364.3 µs   274       0.31×             0.61×          
+kazu, max threads (from Node)      624.4 µs   160       0.53×             1.05×          
+kazu, max threads, shared arrays   373.6 µs   268       0.32×             0.63×          
+numpy                              958.0 µs   104       0.82×             1.62×          
+numexpr, 1 thread                  845.4 µs   118       0.72×             1.43×          
+numexpr, all threads               414.3 µs   241       0.35×             0.70×          
+numba, 1 thread                    536.3 µs   186       0.46×             0.90×          
+numba, all threads                 195.2 µs   512       0.17×             0.33×          
 
 n = 10,000,000
 contender                          time/call  M elem/s  vs kazu 1 thread  vs kazu threads
 ---------------------------------  ---------  --------  ----------------  ---------------
-kazu, 1 thread (from Node)         130.46 ms  77        1.00×             1.71×          
-kazu, auto threads (from Node)     76.15 ms   131       0.58×             1.00×          
-kazu, auto threads, shared arrays  38.39 ms   260       0.29×             0.50×          
-numpy                              130.19 ms  77        1.00×             1.71×          
-numexpr, 1 thread                  105.41 ms  95        0.81×             1.38×          
-numexpr, all threads               31.39 ms   319       0.24×             0.41×          
+kazu, 1 thread (from Node)         122.28 ms  82        1.00×             1.73×          
+kazu, auto threads (from Node)     70.70 ms   141       0.58×             1.00×          
+kazu, auto threads, shared arrays  35.03 ms   285       0.29×             0.50×          
+kazu, max threads (from Node)      72.49 ms   138       0.59×             1.03×          
+kazu, max threads, shared arrays   37.12 ms   269       0.30×             0.53×          
+numpy                              131.50 ms  76        1.08×             1.86×          
+numexpr, 1 thread                  93.91 ms   106       0.77×             1.33×          
+numexpr, all threads               27.82 ms   359       0.23×             0.39×          
+numba, 1 thread                    56.77 ms   176       0.46×             0.80×          
+numba, all threads                 17.82 ms   561       0.15×             0.25×          
 
 === call: d1 = ...; d2 = d1 - v * sqrt(T); S * ncdf(d1) - K * exp(-r * T) * ncdf(d2)
 kazu reference: call-linux-node22.txt
 
 n = 1,000
-contender                          time/call  M elem/s  vs kazu 1 thread  vs kazu threads
----------------------------------  ---------  --------  ----------------  ---------------
-kazu, 1 thread (from Node)         81.0 µs    12        1.00×             1.02×          
-kazu, auto threads (from Node)     79.1 µs    13        0.98×             1.00×          
-kazu, auto threads, shared arrays  86.6 µs    12        1.07×             1.09×          
-numpy + scipy                      34.7 µs    29        0.43×             0.44×          
-numexpr + scipy, 1 thread          58.0 µs    17        0.72×             0.73×          
-numexpr + scipy, all threads       60.8 µs    16        0.75×             0.77×          
+contender                              time/call  M elem/s  vs kazu 1 thread  vs kazu threads
+-------------------------------------  ---------  --------  ----------------  ---------------
+kazu, 1 thread (from Node)             44.8 µs    22        1.00×             1.70×          
+kazu, 1 thread, JS engine (from Node)  63.5 µs    16        1.42×             2.41×          
+kazu, auto threads (from Node)         26.4 µs    38        0.59×             1.00×          
+kazu, auto threads, shared arrays      15.8 µs    63        0.35×             0.60×          
+kazu, max threads (from Node)          17.8 µs    56        0.40×             0.67×          
+kazu, max threads, shared arrays       16.3 µs    61        0.36×             0.62×          
+numpy + scipy                          34.6 µs    29        0.77×             1.31×          
+numexpr + scipy, 1 thread              61.5 µs    16        1.37×             2.33×          
+numexpr + scipy, all threads           62.3 µs    16        1.39×             2.36×          
+numba, 1 thread                        31.4 µs    32        0.70×             1.19×          
+numba, all threads                     11.6 µs    86        0.26×             0.44×          
 
 n = 100,000
-contender                          time/call  M elem/s  vs kazu 1 thread  vs kazu threads
----------------------------------  ---------  --------  ----------------  ---------------
-kazu, 1 thread (from Node)         8.39 ms    12        1.00×             2.85×          
-kazu, auto threads (from Node)     2.94 ms    34        0.35×             1.00×          
-kazu, auto threads, shared arrays  2.48 ms    40        0.30×             0.84×          
-numpy + scipy                      5.23 ms    19        0.62×             1.78×          
-numexpr + scipy, 1 thread          6.40 ms    16        0.76×             2.18×          
-numexpr + scipy, all threads       4.62 ms    22        0.55×             1.57×          
+contender                              time/call  M elem/s  vs kazu 1 thread  vs kazu threads
+-------------------------------------  ---------  --------  ----------------  ---------------
+kazu, 1 thread (from Node)             5.04 ms    20        1.00×             3.09×          
+kazu, 1 thread, JS engine (from Node)  6.69 ms    15        1.33×             4.10×          
+kazu, auto threads (from Node)         1.63 ms    61        0.32×             1.00×          
+kazu, auto threads, shared arrays      1.44 ms    69        0.29×             0.88×          
+kazu, max threads (from Node)          1.58 ms    63        0.31×             0.97×          
+kazu, max threads, shared arrays       1.38 ms    72        0.27×             0.85×          
+numpy + scipy                          5.24 ms    19        1.04×             3.22×          
+numexpr + scipy, 1 thread              5.66 ms    18        1.12×             3.47×          
+numexpr + scipy, all threads           4.55 ms    22        0.90×             2.79×          
+numba, 1 thread                        4.55 ms    22        0.90×             2.79×          
+numba, all threads                     1.34 ms    74        0.27×             0.82×          
 
 n = 10,000,000
-contender                          time/call  M elem/s  vs kazu 1 thread  vs kazu threads
----------------------------------  ---------  --------  ----------------  ---------------
-kazu, 1 thread (from Node)         886.01 ms  11        1.00×             3.00×          
-kazu, auto threads (from Node)     295.07 ms  34        0.33×             1.00×          
-kazu, auto threads, shared arrays  262.84 ms  38        0.30×             0.89×          
-numpy + scipy                      578.35 ms  17        0.65×             1.96×          
-numexpr + scipy, 1 thread          556.56 ms  18        0.63×             1.89×          
-numexpr + scipy, all threads       394.05 ms  25        0.44×             1.34×          
+contender                              time/call  M elem/s  vs kazu 1 thread  vs kazu threads
+-------------------------------------  ---------  --------  ----------------  ---------------
+kazu, 1 thread (from Node)             514.07 ms  19        1.00×             2.88×          
+kazu, 1 thread, JS engine (from Node)  702.90 ms  14        1.37×             3.94×          
+kazu, auto threads (from Node)         178.30 ms  56        0.35×             1.00×          
+kazu, auto threads, shared arrays      149.70 ms  67        0.29×             0.84×          
+kazu, max threads (from Node)          185.69 ms  54        0.36×             1.04×          
+kazu, max threads, shared arrays       146.96 ms  68        0.29×             0.82×          
+numpy + scipy                          557.68 ms  18        1.08×             3.13×          
+numexpr + scipy, 1 thread              509.74 ms  20        0.99×             2.86×          
+numexpr + scipy, all threads           369.65 ms  27        0.72×             2.07×          
+numba, 1 thread                        433.20 ms  23        0.84×             2.43×          
+numba, all threads                     128.53 ms  78        0.25×             0.72×          
+
+numba threading layer: omp

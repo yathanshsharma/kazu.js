@@ -4,13 +4,14 @@
 
 import { workerData, receiveMessageOnPort } from 'node:worker_threads';
 import { compile } from '../index.js';
+import { GIVEN_REDUCTIONS } from '../plan.js';
 import { READY, DONE, ERRORS, THREADS, N, STOP, WAKE, MESSAGE, slot, JOB_HEADER, waitWhileEqual } from './protocol.js';
 
 const { control, jobBuffer, index, port } = workerData;
 const ctl = new Int32Array(control);
 const job = new Float64Array(jobBuffer);
 
-const compiled = new Map(); // formula text -> compiled (single-threaded) formula
+const compiled = new Map(); // engine + formula text -> compiled (single-threaded) formula
 const CACHE_LIMIT = 500;
 let run = null;
 let names = [];
@@ -38,10 +39,11 @@ for (;;) {
 			received++;
 			const msg = m.message;
 			if (msg.formula !== undefined) {
-				run = compiled.get(msg.formula);
+				const key = `${msg.engine}\n${msg.formula}`;
+				run = compiled.get(key);
 				if (!run) {
-					run = compile(msg.formula, { threads: 1 });
-					compiled.set(msg.formula, run);
+					run = compile(msg.formula, { threads: 1, engine: msg.engine });
+					compiled.set(key, run);
 					if (compiled.size > CACHE_LIMIT) compiled.delete(compiled.keys().next().value);
 				}
 				names = msg.names;
@@ -56,12 +58,15 @@ for (;;) {
 		const length = end - start;
 		if (length > 0) {
 			const scope = {};
+			const reductions = []; // '#r<i>': results of the formula's reductions, computed by the main thread
 			for (let j = 0; j < names.length; j++) {
 				const slot = JOB_HEADER + 2 * j;
 				const b = job[slot];
-				scope[names[j]] = b < 0 ? job[slot + 1] : new Float64Array(buffers[b], job[slot + 1] + start * 8, length);
+				const value = b < 0 ? job[slot + 1] : new Float64Array(buffers[b], job[slot + 1] + start * 8, length);
+				if (names[j].startsWith('#r')) reductions[Number(names[j].slice(2))] = value;
+				else scope[names[j]] = value;
 			}
-			run(scope, new Float64Array(buffers[job[1]], job[2] + start * 8, length));
+			run(scope, new Float64Array(buffers[job[1]], job[2] + start * 8, length), reductions.length ? { [GIVEN_REDUCTIONS]: reductions } : undefined);
 		}
 	} catch (err) {
 		Atomics.add(ctl, ERRORS, 1);

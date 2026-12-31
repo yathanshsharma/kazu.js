@@ -137,9 +137,10 @@ const sameList = (a, b) => a !== null && a.length === b.length && a.every((x, i)
 /**
  * Run a job on `threads` threads: `threads - 1` workers plus the main thread.
  * `values[j]` is a shared Float64Array or a number; `target` is the shared output.
- * `mainSlice(start, end)` computes the main thread's part.
+ * `mainSlice(start, end)` computes the main thread's part. `engine` is passed on
+ * to the workers, which compile the formula with it.
  */
-export function runParallel(formula, names, values, target, n, threads, mainSlice) {
+export function runParallel(formula, names, values, target, n, threads, mainSlice, engine = 'auto') {
 	const p = pool;
 	const { ctl, job } = p;
 	const helpers = threads - 1;
@@ -169,11 +170,12 @@ export function runParallel(formula, names, values, target, n, threads, mainSlic
 	// Setup messages, only for workers whose formula or buffers changed.
 	for (let w = 0; w < helpers; w++) {
 		const worker = p.workers[w];
-		const newFormula = worker.formula !== formula;
+		const newFormula = worker.formula !== formula || worker.engine !== engine;
 		const newBuffers = !sameList(worker.buffers, buffers);
 		if (!newFormula && !newBuffers) continue;
-		worker.port.postMessage({ formula: newFormula ? formula : undefined, names: newFormula ? names : undefined, buffers: newBuffers ? buffers : undefined });
+		worker.port.postMessage({ formula: newFormula ? formula : undefined, names: newFormula ? names : undefined, engine, buffers: newBuffers ? buffers : undefined });
 		worker.formula = formula;
+		worker.engine = engine;
 		worker.buffers = buffers;
 		Atomics.add(ctl, slot(w, MESSAGE), 1);
 	}

@@ -19,13 +19,18 @@ kazu.js aims to give JavaScript the core of what NumPy gives Python: fast, corre
 - [x] Test suite generated from NumPy, SciPy and exact (mpmath) values
 - [x] Named steps (`d1 = ...; result`), computed once per element; the Black-Scholes price now matches a handwritten loop
 - [ ] Per-core speed: `log`, `exp`, `erf`, `erfc` and `ncdf` as fast as compiled C. Done so far: `erf`/`erfc`/`ncdf` 1.3–1.8× faster in plain JavaScript; a table-based `exp` in JavaScript was tried and was slower in kazu's loops than `Math.exp`. Numba was about 2× faster per core on the Black-Scholes price before this work, about 1.6–1.7× after
-- [ ] More functions: `abs`, `pow` / `**`, `sin`, `cos`, `log10`, `min`, `max`
-- [ ] Comparisons and `where(cond, a, b)`
+- [x] WebAssembly SIMD engine, stage 1: formulas with `exp`, `erf`, `erfc` or `ncdf`, bit-identical to JavaScript, about 1.4–1.6× faster
+- [ ] WebAssembly stage 2: `kazu.shared` arrays live in WebAssembly memory, so calls need no copies
+- [ ] WebAssembly stage 3, if keeping two versions of each function gets costly: write each math function once and generate both engines from it
+- [x] Formula language v1: comparisons, `&&` `||` `!`, `**`, `abs`, `pow`, `min`, `max`, `where`, with NumPy's NaN rules, in both engines
+- [ ] More functions: `sin`, `cos`, `tan`, `log10`, `log2`, `floor`, `ceil`, `round` (good first issues: each needs a WebAssembly version and reference cases)
 
 ## Next: shapes
 
 - [ ] 2D arrays with NumPy-style broadcasting (`(k, 1)` against `(1, n)`)
-- [ ] Reductions: `sum`, `mean`, `min`, `max`
+- [x] Reductions inside formulas: `sum`, `mean`, `amin`, `amax` (compensated sums, bit-identical across engines and threads)
+- [ ] Faster reductions: more lanes per pass, passes on several threads, no copy into WebAssembly memory (stage 2)
+- [ ] Reductions along an axis (`sum(x, axis=0)`), once 2D arrays exist
 
 ## Later: speed beyond one core
 

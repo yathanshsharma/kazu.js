@@ -51,3 +51,6 @@ export function ncdf(a) {
 	}
 	return a > 0 ? 1 - y : y;
 }
+
+// For the WebAssembly engine (src/wasm/math.js).
+export const NCDF_CONSTANTS = Object.freeze({ SQRT1_2_HI, SQRT1_2_LO, HI_H, HI_L });

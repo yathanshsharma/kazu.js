@@ -18,9 +18,11 @@ You need Node 18 or newer. There are no runtime dependencies.
 |---|---|
 | `src/index.js` | Public API: `compile`, `evaluate` (`kazu.eval`), `cache` |
 | `src/parse.js` | Formula text → syntax tree (grammar at the top of the file) |
-| `src/codegen.js` | Syntax tree → one JavaScript loop |
+| `src/codegen.js` | Syntax tree → one JavaScript loop, plus the reduction passes |
+| `src/plan.js` | Reductions: which pass each `sum`/`mean`/`amin`/`amax` runs in, and `finish`, which combines block results in a fixed order |
 | `src/functions.js` | The table of functions a formula may call |
-| `src/special/` | kazu's own math functions (`erf.js`, `ncdf.js`) |
+| `src/special/` | kazu's own math functions (`erf.js`, `ncdf.js`, `pow.js`) |
+| `src/wasm/` | The WebAssembly SIMD engine: a binary writer (`emit.js`), the math functions (`math.js`), and the kernel generator (`kernel.js`) |
 | `src/threads/` | Worker-thread pool (`pool.js`, `worker.js`), their shared-memory protocol (`protocol.js`), and the thread-count policy (`policy.js`) |
 | `types/index.d.ts` | TypeScript types |
 | `test/` | Tests, run with Node's built-in test runner (`npm test`) |
@@ -32,22 +34,23 @@ You need Node 18 or newer. There are no runtime dependencies.
 ## How a formula runs
 
 1. **Parse** the string into a syntax tree (`src/parse.js`). Anything unexpected is a `SyntaxError`.
-2. **Generate** a JavaScript loop from the tree (`src/codegen.js`). Input variables become `v0`, `v1`, …, steps become `s0`, `s1`, …, and functions come only from the `FUNCTIONS` table. Steps that read no arrays are placed before the loop. The formula string itself never reaches `new Function`.
-3. **Run** the loop once per call, after checking every input (`src/index.js`).
+2. **Generate** a JavaScript loop from the tree (`src/codegen.js`). Input variables become `v0`, `v1`, …, steps become `s0`, `s1`, …, and functions come only from the `FUNCTIONS` table. Steps that read no arrays are placed before the loop. The formula string itself never reaches `new Function`. For formulas with `exp`, `erf`, `erfc` or `ncdf`, `src/wasm/kernel.js` also writes the same loop as WebAssembly SIMD bytes from the tree, and `'auto'` picks it for long enough arrays.
+3. **Run** the loop once per call, after checking every input (`src/index.js`). A formula with reductions first runs one pass per level of nesting (`src/plan.js`): each pass sums 4,096-element blocks in two lanes with compensation, and `finish` combines the blocks in order, so every engine and thread count gives the same bits. Keep that layout if you change a pass.
 
 Keep the second rule intact in any change: generated code must come only from the syntax tree and the function table.
 
 ## Adding a function
 
-1. **Implement it.** If JavaScript's `Math` already has it, add one line to `src/functions.js`, such as `abs: Object.freeze({ js: 'Math.abs' })`. Otherwise, put the implementation in `src/special/` and add it as `{ impl: yourFunction }`. For anything that isn't a direct `Math` wrapper, open an issue first to agree on the method and the accuracy it should meet.
+1. **Implement it.** If JavaScript's `Math` already has it, add one line to `src/functions.js`, such as `log10: Object.freeze({ js: 'Math.log10', cost: 8 })`; set `args` for functions with more than one argument. Otherwise, put the implementation in `src/special/` and add it as `{ impl: yourFunction }`. For anything that isn't a direct `Math` wrapper, open an issue first to agree on the method and the accuracy it should meet.
 2. **Add reference cases** to `tools/fixtures/generate.py`: one against NumPy or SciPy, and, where it applies, one against the exact value from mpmath. Cover normal values, branch boundaries, and edge cases (0, −0, negatives, NaN, ±Infinity, tiny and huge inputs). Then regenerate:
    ```
    pip install numpy scipy mpmath
    python tools/fixtures/generate.py
    ```
    Set each tolerance just above the error the test reports, and record that error in the case's note.
-3. **Add unit tests** in `test/` for identities and behavior inside larger formulas.
-4. **Document it** in the tables in `README.md` and `docs/numpy-to-kazu.md`, and in `CHANGELOG.md` under "Unreleased".
+3. **Add the WebAssembly version** in `src/wasm/math.js` (`VECTOR_FUNCTIONS`). It must perform the same floating-point operations in the same order as the JavaScript version, two lanes at a time, so results are bit-identical; per-lane branches become masks. `test/wasm.test.js` fails until every function has one, and its checks around branch points and on every fixture must pass. A function with a single WebAssembly instruction, such as `abs` or `min`, is one line. Add its cost per element in both engines to `JS_NS` and `WASM_NS` in `src/wasm/kernel.js`, so `'auto'` can pick the faster engine.
+4. **Add unit tests** in `test/` for identities and behavior inside larger formulas.
+5. **Document it** in the tables in `README.md` and `docs/numpy-to-kazu.md`, and in `CHANGELOG.md` under "Unreleased".
 
 ## Reference tests
 

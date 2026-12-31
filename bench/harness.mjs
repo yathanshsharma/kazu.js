@@ -4,7 +4,7 @@
 import { Console } from 'node:console';
 import { Writable } from 'node:stream';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { threads } from '../src/index.js';
+import { threads, engine } from '../src/index.js';
 
 export const SIZES = [1_000, 100_000, 10_000_000];
 const BATCHES = 9;    // median of these
@@ -77,7 +77,8 @@ export function runBenchmark({ name, formula, makeInputs, contenders }) {
 		let base;
 		for (const [label, call] of calls) {
 			const ms = timeIt(call);
-			const used = label.startsWith('kazu') ? String(threads.last) : '-'; // threads the last timed call used
+			const kazuRow = label.startsWith('kazu');
+			const used = kazuRow ? String(threads.last) : '-'; // threads the last timed call used
 			base ??= ms;
 			rows.push({
 				contender: label,
@@ -86,6 +87,7 @@ export function runBenchmark({ name, formula, makeInputs, contenders }) {
 				'vs loop': `${(ms / base).toFixed(2)}×`,
 				'extra arrays': (extraBytes(call) / (8 * n)).toFixed(1),
 				threads: used,
+				engine: kazuRow ? engine.last : '-', // engine of the last timed call on this thread
 			});
 		}
 		log(`n = ${n.toLocaleString('en-US')}`);

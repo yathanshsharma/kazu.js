@@ -82,6 +82,7 @@ def time_it(fn):
 
 KAZU_ROWS = {
     "kazu compiled + out": "kazu, 1 thread (from Node)",
+    "kazu compiled, JS engine": "kazu, 1 thread, JS engine (from Node)",
     "kazu, auto threads": "kazu, auto threads (from Node)",
     "kazu, auto threads, shared": "kazu, auto threads, shared arrays",
     "kazu, max threads": "kazu, max threads (from Node)",

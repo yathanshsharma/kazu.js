@@ -10,34 +10,55 @@ export interface Options {
 	 * `1` turns threading off. Threads need Node 20.16+; elsewhere kazu uses one thread.
 	 */
 	threads?: 'auto' | number;
+	/**
+	 * Which engine computes the formula. Both give bit-identical results.
+	 * 'auto' (the default) uses WebAssembly SIMD for formulas that call `exp`,
+	 * `erf`, `erfc` or `ncdf` on 64 or more elements, where it's faster, and
+	 * JavaScript otherwise. 'js' and 'wasm' force one engine; 'wasm' throws where
+	 * WebAssembly SIMD isn't available (see `kazu.engine.wasm`).
+	 */
+	engine?: 'auto' | 'js' | 'wasm';
 }
+
+/**
+ * What a formula gives: a Float64Array, or a plain number when its result is a
+ * reduction such as `sum(x)` or `mean(x * y)`. Choose `number` with the type
+ * parameter: `kazu.eval<number>('sum(x)', { x })`.
+ */
+export type Result = Float64Array | number;
 
 /**
  * A formula compiled once and reusable with new inputs.
  * Pass `out` (a Float64Array of the result length) to write into it instead of allocating.
+ * A formula whose result is a single number takes no `out`.
  */
-export type CompiledFormula = (scope: Scope, out?: Float64Array, options?: Options) => Float64Array;
+export type CompiledFormula<R extends Result = Float64Array> = (scope: Scope, out?: Float64Array, options?: Options) => R;
 
 /**
  * Compile a formula such as `'a * b + c'` into a reusable function.
  * A formula can name steps, each ending with `;`; the last part is the result:
  * `'d = a - b; d * d'`.
  * @throws {SyntaxError} if the formula can't be parsed or uses an unknown function.
- * @throws {RangeError} if `options.threads` isn't 'auto' or a whole number of at least 1.
+ * @throws {RangeError} if `options.threads` isn't 'auto' or a whole number of at least 1, or `options.engine` isn't 'auto', 'js' or 'wasm'.
+ * @throws {Error} if `options.engine` is 'wasm' and WebAssembly SIMD isn't available.
  */
-export function compile(formula: string, options?: Options): CompiledFormula;
+export function compile<R extends Result = Float64Array>(formula: string, options?: Options): CompiledFormula<R>;
 
 /**
- * Evaluate a formula element by element in one pass.
+ * Evaluate a formula element by element. Reductions (`sum`, `mean`, `amin`,
+ * `amax`) each take one extra pass over the data first.
  * @example evaluate('a * b + c', { a, b, c })
  * @example evaluate('a * b + c', { a, b, c }, { threads: 4 })
+ * @example evaluate('x - mean(x)', { x })
+ * @example evaluate<number>('sum(x * y)', { x, y })
  * @throws {SyntaxError} if the formula can't be parsed or uses an unknown function.
  * @throws {ReferenceError} if a variable in the formula is missing from `scope`.
  * @throws {TypeError} if a variable isn't a Float64Array or a number, or no variable is an array.
- * @throws {RangeError} if arrays have different lengths, `out` has the wrong length, or `threads` is invalid.
+ * @throws {TypeError} if `out` is given for a formula whose result is a single number.
+ * @throws {RangeError} if arrays have different lengths, `out` has the wrong length, `threads` or `engine` is invalid, or `amin`/`amax` gets an empty array.
  */
-export function evaluate(formula: string, scope: Scope, out?: Float64Array, options?: Options): Float64Array;
-export function evaluate(formula: string, scope: Scope, options: Options): Float64Array;
+export function evaluate<R extends Result = Float64Array>(formula: string, scope: Scope, out?: Float64Array, options?: Options): R;
+export function evaluate<R extends Result = Float64Array>(formula: string, scope: Scope, options: Options): R;
 
 /**
  * A Float64Array in shared memory, so threaded calls can use it without copying.
@@ -73,6 +94,14 @@ export const threads: {
 	close(): Promise<void>;
 };
 
+/** Engine information. */
+export const engine: {
+	/** Whether WebAssembly with SIMD is available, so the 'wasm' engine can run. */
+	readonly wasm: boolean;
+	/** The engine the most recent call used on this thread. */
+	readonly last: 'js' | 'wasm';
+};
+
 declare const kazu: {
 	/** Same as {@link evaluate}: `kazu.eval('a * b + c', { a, b, c })`. */
 	eval: typeof evaluate;
@@ -81,6 +110,7 @@ declare const kazu: {
 	shared: typeof shared;
 	cache: typeof cache;
 	threads: typeof threads;
+	engine: typeof engine;
 };
 
 export default kazu;

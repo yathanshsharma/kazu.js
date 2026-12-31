@@ -241,3 +241,17 @@ export function erfc(x) {
 	if (x > 0) return tiny * tiny;
 	return two - tiny;
 }
+
+// Every constant above, for the WebAssembly engine (src/wasm/math.js), which
+// must use exactly the same numbers to give bit-identical results.
+export const ERF_CONSTANTS = Object.freeze({
+	SPLIT, ERF_BREAK, ERFC_BREAK, tiny, half, one, two, erx, efx, efx8,
+	pp: Object.freeze([pp0, pp1, pp2, pp3, pp4]),
+	qq: Object.freeze([qq1, qq2, qq3, qq4, qq5]),
+	pa: Object.freeze([pa0, pa1, pa2, pa3, pa4, pa5, pa6]),
+	qa: Object.freeze([qa1, qa2, qa3, qa4, qa5, qa6]),
+	ra: Object.freeze([ra0, ra1, ra2, ra3, ra4, ra5, ra6, ra7]),
+	sa: Object.freeze([sa1, sa2, sa3, sa4, sa5, sa6, sa7, sa8]),
+	rb: Object.freeze([rb0, rb1, rb2, rb3, rb4, rb5, rb6]),
+	sb: Object.freeze([sb1, sb2, sb3, sb4, sb5, sb6, sb7]),
+});

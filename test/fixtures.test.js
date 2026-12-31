@@ -20,7 +20,8 @@ for (const c of manifest.cases) {
 		const scope = { ...c.scalars };
 		for (const [name, rel] of Object.entries(c.inputs)) scope[name] = readF64(rel);
 		const expected = readF64(c.expected);
-		const got = kazu.eval(c.formula, scope);
+		let got = kazu.eval(c.formula, scope);
+		if (typeof got === 'number') got = Float64Array.of(got); // reductions give one number
 		assert.equal(got.length, expected.length);
 
 		// Relative error is reported only where the reference is larger than atol;
