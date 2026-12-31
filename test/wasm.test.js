@@ -60,7 +60,7 @@ test('engine option: validation, kazu.engine, auto choice', () => {
 	assert.throws(() => kazu.compile('a', { engine: 'fast' }), RangeError);
 	assert.throws(() => kazu.eval('a', { a }, { engine: 'gpu' }), RangeError);
 	kazu.eval('a * 2 + 1', { a }, { threads: 1 });
-	assert.equal(kazu.engine.last, 'js', 'plain arithmetic stays on JavaScript');
+	assert.notEqual(kazu.engine.last, 'wasm', 'plain arithmetic never uses WebAssembly');
 	kazu.eval('exp(a)', { a }, { threads: 1, engine: 'js' });
 	assert.equal(kazu.engine.last, 'js');
 	if (!kazu.engine.wasm) {
@@ -68,7 +68,7 @@ test('engine option: validation, kazu.engine, auto choice', () => {
 		return;
 	}
 	kazu.eval('exp(a)', { a }, { threads: 1 });
-	assert.equal(kazu.engine.last, 'wasm', 'auto uses WebAssembly for exp');
+	assert.equal(kazu.engine.last, kazu.engine.native ? 'native' : 'wasm', 'auto uses a compiled engine for exp');
 	kazu.eval('exp(a)', { a: a.subarray(0, 10) }, { threads: 1 });
 	assert.equal(kazu.engine.last, 'js', 'auto keeps short arrays on JavaScript');
 });

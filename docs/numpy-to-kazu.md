@@ -12,7 +12,7 @@ NumPy evaluates `a * b + c` one operation at a time and creates a temporary arra
 | `numexpr.evaluate('a * b + c')` | `kazu.eval('a * b + c', { a, b, c })` |
 | `np.multiply(a, b, out=buf)` | `kazu.eval('a * b', { a, b }, buf)` |
 | `numexpr.set_num_threads(8)` | `kazu.eval(formula, scope, { threads: 8 })`, or leave it on `'auto'` |
-| (no equivalent) | `{ engine: 'js' }` or `{ engine: 'wasm' }`: pick the engine; both give identical results |
+| (no equivalent) | `{ engine: 'js' }` or `{ engine: 'wasm' }`: pick the engine; all give identical results |
 
 NumExpr picks up variables from the calling scope. JavaScript can't do that, so kazu takes them as an object. `{ a, b, c }` is shorthand for `{ a: a, b: b, c: c }`.
 

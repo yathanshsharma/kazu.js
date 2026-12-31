@@ -170,6 +170,8 @@ kazu.engine.last                              // 'js' or 'wasm': what the last c
 - **Faster where it matters.** The Black-Scholes price runs about 1.4–1.6× faster per core, and threads use the WebAssembly engine too.
 - **Browsers:** some browsers, Chrome among them, refuse to compile larger WebAssembly modules synchronously on the main thread. There, kazu quietly uses JavaScript.
 
+A third engine, a native add-on, is in development. It isn't published yet, and kazu works the same without it. See [CONTRIBUTING.md](CONTRIBUTING.md#the-native-engine).
+
 Coming from NumPy, NumExpr or SciPy? See [NumPy → kazu.js](docs/numpy-to-kazu.md).
 
 ## Accuracy

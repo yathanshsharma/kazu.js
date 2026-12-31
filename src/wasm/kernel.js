@@ -263,7 +263,8 @@ const BRANCHY = new Set(['<', '>', '<=', '>=', '==', '!=', '&&', '||']);
 // A WebAssembly call costs about this much more than a JavaScript one (setup, copies of short arrays).
 const CALL_COST_NS = 600;
 
-function costs(program, names, isArray) {
+// Estimated nanoseconds per element in the JavaScript and WebAssembly engines.
+export function costs(program, names, isArray) {
 	const engine = (node, t) => {
 		switch (node.kind) {
 			case 'num': case 'var': case 'step': return 0;

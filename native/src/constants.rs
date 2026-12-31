@@ -1,0 +1,82 @@
+// Written by native/tools/constants.mjs from src/special/. Do not edit by hand.
+// from_bits gives the double with exactly these 64 bits.
+
+pub const SPLIT: f64 = f64::from_bits(0x41a0000002000000); // 134217729
+pub const ERF_BREAK: f64 = f64::from_bits(0x4006db6e00000000); // 2.8571434020996094
+pub const ERFC_BREAK: f64 = f64::from_bits(0x4006db6d00000000); // 2.8571414947509766
+pub const ERX: f64 = f64::from_bits(0x3feb0ac160000000); // 0.8450629115104675
+pub const EFX: f64 = f64::from_bits(0x3fc06eba8214db69); // 0.1283791670955126
+pub const EFX8: f64 = f64::from_bits(0x3ff06eba8214db69); // 1.0270333367641007
+pub const PP: [f64; 5] = [
+	f64::from_bits(0x3fc06eba8214db68), // 0.12837916709551256
+	f64::from_bits(0xbfd4cd7d691cb913), // -0.3250421072470015
+	f64::from_bits(0xbf9d2a51dbd7194f), // -0.02848174957559851
+	f64::from_bits(0xbf77a291236668e4), // -0.005770270296489442
+	f64::from_bits(0xbef8ead6120016ac), // -0.000023763016656650163
+];
+pub const QQ: [f64; 5] = [
+	f64::from_bits(0x3fd97779cddadc09), // 0.39791722395915535
+	f64::from_bits(0x3fb0a54c5536ceba), // 0.0650222499887673
+	f64::from_bits(0x3f74d022c4d36b0f), // 0.005081306281875766
+	f64::from_bits(0x3f215dc9221c1a10), // 0.00013249473800432164
+	f64::from_bits(0xbed09c4342a26120), // -0.000003960228278775368
+];
+pub const PA: [f64; 7] = [
+	f64::from_bits(0xbf6359b8bef77538), // -0.0023621185607526594
+	f64::from_bits(0x3fda8d00ad92b34d), // 0.41485611868374833
+	f64::from_bits(0xbfd7d240fbb8c3f1), // -0.3722078760357013
+	f64::from_bits(0x3fd45fca805120e4), // 0.31834661990116175
+	f64::from_bits(0xbfbc63983d3e28ec), // -0.11089469428239668
+	f64::from_bits(0x3fa22a36599795eb), // 0.035478304325618236
+	f64::from_bits(0xbf61bf380a96073f), // -0.002166375594868791
+];
+pub const QA: [f64; 6] = [
+	f64::from_bits(0x3fbb3e6618eee323), // 0.10642088040084423
+	f64::from_bits(0x3fe14af092eb6f33), // 0.540397917702171
+	f64::from_bits(0x3fb2635cd99fe9a7), // 0.07182865441419627
+	f64::from_bits(0x3fc02660e763351f), // 0.12617121980876164
+	f64::from_bits(0x3f8bedc26b51dd1c), // 0.01363708391202905
+	f64::from_bits(0x3f888b545735151d), // 0.011984499846799107
+];
+pub const RA: [f64; 8] = [
+	f64::from_bits(0xbf843412600d6435), // -0.009864944034847148
+	f64::from_bits(0xbfe63416e4ba7360), // -0.6938585727071818
+	f64::from_bits(0xc0251e0441b0e726), // -10.558626225323291
+	f64::from_bits(0xc04f300ae4cba38d), // -62.375332450326006
+	f64::from_bits(0xc0644cb184282266), // -162.39666946257347
+	f64::from_bits(0xc067135cebccabb2), // -184.60509290671104
+	f64::from_bits(0xc054526557e4d2f2), // -81.2874355063066
+	f64::from_bits(0xc023a0efc69ac25c), // -9.814329344169145
+];
+pub const SA: [f64; 8] = [
+	f64::from_bits(0x4033a6b9bd707687), // 19.651271667439257
+	f64::from_bits(0x4061350c526ae721), // 137.65775414351904
+	f64::from_bits(0x407b290dd58a1a71), // 434.56587747522923
+	f64::from_bits(0x40842b1921ec2868), // 645.3872717332679
+	f64::from_bits(0x407ad02157700314), // 429.00814002756783
+	f64::from_bits(0x405b28a3ee48ae2c), // 108.63500554177944
+	f64::from_bits(0x401a47ef8e484a93), // 6.570249770319282
+	f64::from_bits(0xbfaeeff2ee749a62), // -0.0604244152148581
+];
+pub const RB: [f64; 7] = [
+	f64::from_bits(0xbf84341239e86f4a), // -0.0098649429247001
+	f64::from_bits(0xbfe993ba70c285de), // -0.799283237680523
+	f64::from_bits(0xc031c209555f995a), // -17.757954917754752
+	f64::from_bits(0xc064145d43c5ed98), // -160.63638485582192
+	f64::from_bits(0xc083ec881375f228), // -637.5664433683896
+	f64::from_bits(0xc09004616a2e5992), // -1025.0951316110772
+	f64::from_bits(0xc07e384e9bdc383f), // -483.5191916086514
+];
+pub const SB: [f64; 7] = [
+	f64::from_bits(0x403e568b261d5190), // 30.33806074348246
+	f64::from_bits(0x40745cae221b9f0a), // 325.7925129965739
+	f64::from_bits(0x409802eb189d5118), // 1536.729586084437
+	f64::from_bits(0x40a8ffb7688c246a), // 3199.8582195085955
+	f64::from_bits(0x40a3f219cedf3be6), // 2553.0504064331644
+	f64::from_bits(0x407da874e79fe763), // 474.52854120695537
+	f64::from_bits(0xc03670e242712d62), // -22.44095244658582
+];
+pub const SQRT1_2_HI: f64 = f64::from_bits(0x3fe6a09e667f3bcd); // 0.7071067811865476
+pub const SQRT1_2_LO: f64 = f64::from_bits(0xbc8bdd3413b26456); // -4.833646656726457e-17
+pub const HI_H: f64 = f64::from_bits(0x3fe6a09e68000000); // 0.7071067839860916
+pub const HI_L: f64 = f64::from_bits(0xbe280c4330000000); // -2.7995440410322203e-9

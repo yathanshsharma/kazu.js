@@ -11,13 +11,14 @@ export interface Options {
 	 */
 	threads?: 'auto' | number;
 	/**
-	 * Which engine computes the formula. Both give bit-identical results.
-	 * 'auto' (the default) uses WebAssembly SIMD for formulas that call `exp`,
-	 * `erf`, `erfc` or `ncdf` on 64 or more elements, where it's faster, and
-	 * JavaScript otherwise. 'js' and 'wasm' force one engine; 'wasm' throws where
-	 * WebAssembly SIMD isn't available (see `kazu.engine.wasm`).
+	 * Which engine computes the formula. All give bit-identical results.
+	 * 'auto' (the default) picks the one expected to be fastest for the formula
+	 * and the array length. 'js', 'wasm' and 'native' force one engine. 'wasm'
+	 * throws where WebAssembly SIMD isn't available (see `kazu.engine.wasm`), and
+	 * 'native' where the optional native add-on isn't (see `kazu.engine.native`)
+	 * or when the formula uses `pow` on an array.
 	 */
-	engine?: 'auto' | 'js' | 'wasm';
+	engine?: 'auto' | 'js' | 'wasm' | 'native';
 }
 
 /**
@@ -39,8 +40,8 @@ export type CompiledFormula<R extends Result = Float64Array> = (scope: Scope, ou
  * A formula can name steps, each ending with `;`; the last part is the result:
  * `'d = a - b; d * d'`.
  * @throws {SyntaxError} if the formula can't be parsed or uses an unknown function.
- * @throws {RangeError} if `options.threads` isn't 'auto' or a whole number of at least 1, or `options.engine` isn't 'auto', 'js' or 'wasm'.
- * @throws {Error} if `options.engine` is 'wasm' and WebAssembly SIMD isn't available.
+ * @throws {RangeError} if `options.threads` isn't 'auto' or a whole number of at least 1, or `options.engine` isn't 'auto', 'js', 'wasm' or 'native'.
+ * @throws {Error} if `options.engine` is 'wasm' or 'native' and that engine isn't available.
  */
 export function compile<R extends Result = Float64Array>(formula: string, options?: Options): CompiledFormula<R>;
 
@@ -98,8 +99,10 @@ export const threads: {
 export const engine: {
 	/** Whether WebAssembly with SIMD is available, so the 'wasm' engine can run. */
 	readonly wasm: boolean;
+	/** Whether the optional native add-on is installed and works on this CPU, so the 'native' engine can run. */
+	readonly native: boolean;
 	/** The engine the most recent call used on this thread. */
-	readonly last: 'js' | 'wasm';
+	readonly last: 'js' | 'wasm' | 'native';
 };
 
 declare const kazu: {

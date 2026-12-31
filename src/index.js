@@ -4,7 +4,9 @@
 //   codegen.js          syntax tree -> JavaScript loop
 //   functions.js        the functions a formula may call
 //   threads/            worker-thread pool (Node only) and thread-count policy
-//   wasm/               the same loops as WebAssembly SIMD; 'auto' picks the engine expected to be faster
+//   wasm/               the same loops as WebAssembly SIMD
+//   native/             the same steps in an optional prebuilt add-on (Rust, source in ../native)
+//                       engine: 'auto' picks the engine expected to be fastest
 //   index.js            public API: compile, evaluate (kazu.eval), shared, cache, threads
 
 import { parse } from './parse.js';
@@ -13,6 +15,7 @@ import { planReductions, finish, BLOCK, SLOTS, GIVEN_REDUCTIONS } from './plan.j
 import { normalizeThreads, chooseThreads, isSizeable } from './threads/policy.js';
 import * as pool from './threads/pool.js';
 import * as wasm from './wasm/kernel.js';
+import * as native from './native/kernel.js';
 
 const isShared = (a) => pool.SUPPORTED && a.buffer instanceof SharedArrayBuffer;
 // Up to this many elements (1 MB), a threaded call without `out` computes into
@@ -21,19 +24,24 @@ const SMALL_RESULT = 131_072;
 let lastThreads = 1;
 let lastEngine = 'js';
 
-const ENGINES = new Set(['auto', 'js', 'wasm']);
+const ENGINES = new Set(['auto', 'js', 'wasm', 'native']);
 function normalizeEngine(engine) {
 	if (engine === undefined) return 'auto';
-	if (!ENGINES.has(engine)) throw new RangeError(`kazu: engine must be 'auto', 'js' or 'wasm', got ${String(engine)}`);
+	if (!ENGINES.has(engine)) throw new RangeError(`kazu: engine must be 'auto', 'js', 'wasm' or 'native', got ${String(engine)}`);
 	if (engine === 'wasm' && !wasm.SUPPORTED) throw new Error("kazu: engine 'wasm' needs WebAssembly with SIMD, which isn't available here");
+	if (engine === 'native' && !native.SUPPORTED) throw new Error(`kazu: engine 'native' isn't available here: ${native.reason}`);
 	return engine;
 }
+
+// Engines other than JavaScript, in the order 'auto' considers them.
+const COMPILED_ENGINES = [['native', native.buildNativeKernel], ['wasm', wasm.buildWasmKernel]];
+const PASS_BUILDERS = { js: buildReducePass, wasm: wasm.buildWasmReducePass, native: native.buildNativeReducePass };
 
 /**
  * Compile a formula into a reusable function: run(scope, out?, options?).
  * options.threads: 'auto' (default) or a number, capped to the CPU's threads.
- * options.engine: 'auto' (default), 'js' or 'wasm'. Both engines give
- * bit-identical results; 'auto' picks the one expected to be faster.
+ * options.engine: 'auto' (default), 'js', 'wasm' or 'native'. All engines give
+ * bit-identical results; 'auto' picks the one expected to be fastest.
  */
 export function compile(formula, options = {}) {
 	if (typeof formula !== 'string') throw new TypeError('kazu: formula must be a string');
@@ -45,7 +53,7 @@ export function compile(formula, options = {}) {
 	const cost = estimateCost(program);
 	const plan = planReductions(program); // sum, mean, amin, amax: computed in passes before the result
 	const redNames = plan.reductions.map((_, i) => `#r${i}`); // how workers receive reduction results
-	const kernels = new Map(); // array/scalar pattern -> { js, wasm } generated loops
+	const kernels = new Map(); // array/scalar pattern -> { js, wasm, native } loops
 
 	return function run(scope, out, callOptions) {
 		if (scope === null || typeof scope !== 'object') throw new TypeError('kazu: pass the variables as an object, e.g. { a, b }');
@@ -72,28 +80,38 @@ export function compile(formula, options = {}) {
 
 		const engineSetting = callOptions?.engine === undefined ? defaultEngine : normalizeEngine(callOptions.engine);
 		// One entry per array/scalar pattern, holding each engine's loop once built.
-		// wasm: null means building it failed, and 'auto' stays on JavaScript.
-		// wasmFrom: 'auto' uses WebAssembly from this length up (Infinity: never).
+		// null means building it failed, and 'auto' goes on to the next engine.
+		// from: 'auto' uses that engine from this length up (Infinity: never).
 		const pattern = isArray.map(Number).join('');
 		let built = kernels.get(pattern);
 		if (built === undefined) {
-			const wasmFrom = wasm.SUPPORTED ? wasm.minLength(program, names, isArray) : Infinity;
+			const from = {
+				native: native.minLength(program, names, isArray),
+				wasm: wasm.SUPPORTED ? wasm.minLength(program, names, isArray) : Infinity,
+			};
 			// scalar: the result doesn't depend on any array (only on reductions and numbers)
 			const scalar = !stepVaries(program, names, isArray).readsArray(program.result);
-			built = { js: undefined, wasm: undefined, wasmFrom, scalar, passes: { js: [], wasm: [] } };
+			built = { js: undefined, wasm: undefined, native: undefined, from, scalar, passes: { js: [], wasm: [], native: [] } };
 			kernels.set(pattern, built);
 		}
-		let engine = engineSetting === 'wasm' || (engineSetting === 'auto' && n >= built.wasmFrom) ? 'wasm' : 'js';
-		if (engine === 'wasm' && (built.wasm === undefined || (built.wasm === null && engineSetting === 'wasm'))) {
-			try {
-				built.wasm = wasm.buildWasmKernel(program, names, isArray);
-			} catch (err) {
-				// For example, a browser that won't compile WebAssembly synchronously on its main thread
-				if (engineSetting === 'wasm') throw err;
-				built.wasm = null;
+		// Native first where it pays, then WebAssembly, then JavaScript.
+		let engine = 'js';
+		for (const [name, build] of COMPILED_ENGINES) {
+			if (engineSetting !== name && !(engineSetting === 'auto' && n >= built.from[name])) continue;
+			if (built[name] === undefined || (built[name] === null && engineSetting === name)) {
+				try {
+					built[name] = build(program, names, isArray);
+				} catch (err) {
+					// For example, a browser that won't compile WebAssembly synchronously on its main thread
+					if (engineSetting === name) throw err;
+					built[name] = null;
+				}
+			}
+			if (built[name] !== null) {
+				engine = name;
+				break;
 			}
 		}
-		if (engine === 'wasm' && built.wasm === null) engine = 'js';
 		if (engine === 'js' && built.js === undefined) built.js = buildKernel(program, names, isArray);
 		const kernel = built[engine];
 
@@ -104,9 +122,7 @@ export function compile(formula, options = {}) {
 			plan.passes.forEach((ids, p) => {
 				let pass = built.passes[engine][p];
 				if (pass === undefined) {
-					pass = built.passes[engine][p] = engine === 'wasm'
-						? wasm.buildWasmReducePass(program, names, isArray, ids)
-						: buildReducePass(program, names, isArray, ids);
+					pass = built.passes[engine][p] = PASS_BUILDERS[engine](program, names, isArray, ids);
 				}
 				const acc = new Float64Array(Math.max(1, Math.ceil(n / BLOCK)) * ids.length * SLOTS);
 				pass(...values, ...reds, acc, n);
@@ -241,7 +257,9 @@ export const threads = Object.freeze({
 export const engine = Object.freeze({
 	/** Whether WebAssembly with SIMD is available, so the 'wasm' engine can run. */
 	get wasm() { return wasm.SUPPORTED; },
-	/** The engine the most recent call used on this thread: 'js' or 'wasm'. */
+	/** Whether the native add-on is installed and works on this CPU, so the 'native' engine can run. */
+	get native() { return native.SUPPORTED; },
+	/** The engine the most recent call used on this thread: 'js', 'wasm' or 'native'. */
 	get last() { return lastEngine; },
 });
 

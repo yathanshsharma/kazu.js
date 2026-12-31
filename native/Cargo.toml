@@ -1,0 +1,19 @@
+# The recipe for building kazu's native add-on (like package.json for Rust).
+# No dependencies: everything the add-on needs is in src/.
+[package]
+name = "kazu-native"
+version = "0.0.0" # not published as a Rust package
+edition = "2021"
+publish = false
+
+[lib]
+name = "kazu_native"
+path = "src/lib.rs"
+crate-type = ["cdylib"] # a shared library that Node can load
+
+[profile.release]
+opt-level = 3
+lto = true         # optimise across all files together
+codegen-units = 1
+panic = "abort"    # never unwind into Node
+strip = true

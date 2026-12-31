@@ -23,6 +23,8 @@ You need Node 18 or newer. There are no runtime dependencies.
 | `src/functions.js` | The table of functions a formula may call |
 | `src/special/` | kazu's own math functions (`erf.js`, `ncdf.js`, `pow.js`) |
 | `src/wasm/` | The WebAssembly SIMD engine: a binary writer (`emit.js`), the math functions (`math.js`), and the kernel generator (`kernel.js`) |
+| `src/native/` | Finds the optional native add-on (`load.js`), turns a syntax tree into its list of steps (`program.js`), and wraps its calls (`kernel.js`) |
+| `native/` | The add-on's source, in Rust. Start reading at `native/src/lib.rs` |
 | `src/threads/` | Worker-thread pool (`pool.js`, `worker.js`), their shared-memory protocol (`protocol.js`), and the thread-count policy (`policy.js`) |
 | `types/index.d.ts` | TypeScript types |
 | `test/` | Tests, run with Node's built-in test runner (`npm test`) |
@@ -49,8 +51,26 @@ Keep the second rule intact in any change: generated code must come only from th
    ```
    Set each tolerance just above the error the test reports, and record that error in the case's note.
 3. **Add the WebAssembly version** in `src/wasm/math.js` (`VECTOR_FUNCTIONS`). It must perform the same floating-point operations in the same order as the JavaScript version, two lanes at a time, so results are bit-identical; per-lane branches become masks. `test/wasm.test.js` fails until every function has one, and its checks around branch points and on every fixture must pass. A function with a single WebAssembly instruction, such as `abs` or `min`, is one line. Add its cost per element in both engines to `JS_NS` and `WASM_NS` in `src/wasm/kernel.js`, so `'auto'` can pick the faster engine.
-4. **Add unit tests** in `test/` for identities and behavior inside larger formulas.
-5. **Document it** in the tables in `README.md` and `docs/numpy-to-kazu.md`, and in `CHANGELOG.md` under "Unreleased".
+4. **Add the native version**, or leave it out. Without one, formulas with your function simply run on the other engines: add its name to `missing` in `test/native.test.js`. With one, add it to `native/src/math.rs`, and to the lists of operations in `native/src/program.rs` and `src/native/program.js`, in the same place in each.
+5. **Add unit tests** in `test/` for identities and behavior inside larger formulas.
+6. **Document it** in the tables in `README.md` and `docs/numpy-to-kazu.md`, and in `CHANGELOG.md` under "Unreleased".
+
+## The native engine
+
+You don't need it to work on kazu: without the add-on, its tests are skipped. To build it, install [Rust](https://rustup.rs), then:
+
+```
+npm run build:native
+npm test
+npm run bench:engines
+```
+
+This writes `native/build/kazu-native-<platform>-<arch>.node`, which kazu then finds by itself. Built files stay out of git. Set `KAZU_NATIVE=0` to run without the add-on.
+
+- **Same bits.** The Rust code performs the same floating-point operations in the same order as `src/wasm/math.js`. Fused multiply-add is never used, because it rounds differently.
+- **Check, then run.** A mistake in native code can crash Node, so `native/src/lib.rs` and `Program::new` check every argument first. `test/native.test.js` passes bad ones on purpose.
+- **Shared constants.** `native/src/constants.rs` is written by `node native/tools/constants.mjs`; run it after changing a constant in `src/special/`.
+- It needs a CPU with AVX2 for now. On others, kazu uses WebAssembly.
 
 ## Reference tests
 
