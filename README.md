@@ -25,7 +25,7 @@ JavaScript can't overload `*` or `+` for arrays, so most array libraries make yo
 
 > kazu (数) is Japanese for "number."
 >
-> **Status:** early (0.0.x). The API may change before 0.1. Feedback is very welcome.
+> **Status:** early (0.1.x). The API may change before 1.0. This README describes version 0.1.0; the 0.0.1 release has only `+ - * /`. Feedback is very welcome.
 
 ## Install
 
@@ -254,7 +254,7 @@ Run them yourself with `npm run bench` (add `-- --save` to keep a copy in `bench
 
 ## Roadmap
 
-Next up: WebAssembly with no copying for `kazu.shared` arrays, comparisons and `where`, more functions (`**`, `abs`, `min`, `max`), and 2D shapes with NumPy-style broadcasting. See [ROADMAP.md](ROADMAP.md).
+Next up: WebAssembly with no copying for `kazu.shared` arrays, more functions (`sin`, `cos`, `tan`, `log10`, `log2`, `floor`, `ceil`, `round`), 2D arrays with NumPy-style broadcasting, and the optional native engine as installable packages. See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 

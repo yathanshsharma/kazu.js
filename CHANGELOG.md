@@ -1,12 +1,12 @@
 # Changelog
 
-All notable changes to kazu.js. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 0.1.0, any release may change the API.
+All notable changes to kazu.js. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0.0, any release may change the API.
 
-## [Unreleased]
+## [0.1.0] - Unreleased
 
 ### Added
 
-- Native engine, in development and not yet published as packages. A small add-on written in Rust (`native/`) runs formulas four values at a time (AVX2) on the arrays themselves, without copying them, and gives bit-identical results to the other engines. It covers every function except `pow` on arrays, and all four reductions. New option value `engine: 'native'` and new property `kazu.engine.native`. `'auto'` uses the add-on where it's present and expected to be faster; without it, nothing changes. `npm run build:native` builds it (needs Rust), and `KAZU_NATIVE=0` turns it off. On one core at 100,000 elements (Linux VM on an i5-7200U, Node 22), compared with WebAssembly: `d1` 2.1×, the Black-Scholes call price 2.2×, `sum(x)` 2.3× and softmax 2.6× faster. Short reductions (below about 8,000 elements) stay on the other engines, which are faster there.
+- Native engine, in development and not included in the npm package. A small add-on written in Rust (`native/`) runs formulas four values at a time (AVX2) on the arrays themselves, without copying them, and gives bit-identical results to the other engines. It covers every function except `pow` on arrays, and all four reductions. New option value `engine: 'native'` and new property `kazu.engine.native`. `'auto'` uses the add-on where it's present and expected to be faster; without it, nothing changes. `npm run build:native` builds it (needs Rust), and `KAZU_NATIVE=0` turns it off. On one core at 100,000 elements (Linux VM on an i5-7200U, Node 22), compared with WebAssembly: `d1` 2.1×, the Black-Scholes call price 2.2×, `sum(x)` 2.3× and softmax 2.6× faster. Short reductions (below about 8,000 elements) stay on the other engines, which are faster there.
 - The native engine has its own threads (`native/src/threads.rs`). They stay alive between calls, read ordinary arrays directly, so nothing is copied and `kazu.shared` isn't needed, and start within the first call that wants them. They also run the passes of `sum`, `mean`, `amin` and `amax`. Results are bit-identical at every thread count. `threads: 'auto'` weighs the native engine's own speed against the cost of waking its threads, for each pass and for the result, and `kazu.threads.close()` stops them. With 2 threads, at 100,000 elements in a loop (Linux VM on an i5-7200U, Node 22), compared with one: `d1` 1.6–1.9×, the call price 1.9×, `sum(x)` 1.6× and softmax 1.8× faster. `npm run bench:auto` measures this.
 - `npm run bench:engines` compares the engines on each function and on whole formulas.
 - Reductions inside formulas: `sum(x)`, `mean(x)`, `amin(x)` and `amax(x)` over the whole array, usable anywhere in a formula and in steps (`'x - mean(x)'`, `'e = exp(x - amax(x)); e / sum(e)'`). A formula whose result is a reduction returns a plain number (TypeScript: `kazu.eval<number>(...)`, `kazu.compile<number>(...)`), and passing `out` to it throws a `TypeError`. Each level of nesting is one pass over the data, and reductions at the same level share it. Sums are compensated (Neumaier, per 4,096-element block, in two interleaved lanes, combined in a fixed order), so results are bit-identical across the JavaScript and WebAssembly engines and any number of threads, and usually correctly rounded: 100,000 copies of 0.1 sum to exactly 10000 (a plain loop gives 10000.0000000188). NumPy semantics for NaN and empty arrays (`sum` 0, `mean` NaN, `amin`/`amax` throw a `RangeError`); `amin`/`amax` follow `Math.min`/`Math.max` for signed zeros. New reference cases: `sum` against exact sums (`math.fsum`), `mean`/`amin`/`amax` against NumPy (bit-exact), softmax and z-scores against SciPy and NumPy. Speed on one core (Linux VM): `sum(x)` about 1.0–1.6× the time of a plain JavaScript loop; NumPy's uncompensated `sum` is still 2–6× faster. Reduction passes run on one thread for now.
@@ -34,7 +34,9 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 - Source moved to `src/` (`index.js`, `parse.js`, `codegen.js`, `functions.js`, `special/`), and types to `types/index.d.ts`. The public API is unchanged.
 - WebAssembly loops set their constants once, before the loop, because V8 otherwise rebuilds each one on every pass. Results are bit-identical. On one core at 100,000 elements (Windows, i5-7200U, Node 26), `d1` runs about 10% faster, the Black-Scholes call price 13%, softmax 19% and `exp` 24%; `sum(x * y)` is unchanged.
 
-## [0.0.2]
+## [0.0.2] - never published to npm
+
+These changes reach npm with 0.1.0.
 
 ### Added
 
