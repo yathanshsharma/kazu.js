@@ -2,3 +2,4 @@ node_modules/
 *.tgz
 native/target/
 native/build/
+native/packages/

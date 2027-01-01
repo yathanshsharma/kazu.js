@@ -5,7 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import kazu from '../src/index.js';
@@ -15,8 +18,15 @@ import { BLOCK } from '../src/plan.js';
 import { addon, reason } from '../src/native/load.js';
 import { NATIVE_FUNCTIONS, buildProgram } from '../src/native/program.js';
 import { constantsFile } from '../native/tools/constants.mjs';
+import { PLATFORMS, manifest, platformOf } from '../native/tools/package.mjs';
 
 const skip = kazu.engine.native ? false : `no native engine: ${reason}`;
+// The file kazu loaded: the one built here, or else the one in an installed package.
+function addonPath() {
+	const platform = `${process.platform}-${process.arch}`;
+	const built = fileURLToPath(new URL(`../native/build/kazu-native-${platform}.node`, import.meta.url));
+	return existsSync(built) ? built : createRequire(import.meta.url).resolve(`@kazujs/native-${platform}`);
+}
 
 function same(expected, got, label) {
 	if (typeof expected === 'number') return assert.ok(Object.is(expected, got), `${label}: js ${expected}, got ${got}`);
@@ -325,7 +335,7 @@ test("several Node workers can share the add-on's threads", { skip: skipThreads 
 	const x = Float64Array.from({ length: 5000 }, random);
 	const workerData = {
 		x, js: kazu.eval('ncdf(x)', { x }, { engine: 'js', threads: 1 }), code: NCDF_OF_X,
-		addon: fileURLToPath(new URL(`../native/build/kazu-native-${process.platform}-${process.arch}.node`, import.meta.url)),
+		addon: addonPath(),
 	};
 	const wrong = await Promise.all([1, 2, 3].map(() => new Promise((resolve, reject) => {
 		new Worker(script, { eval: true, workerData }).once('message', resolve).once('error', reject);
@@ -384,4 +394,77 @@ test('the native source is not part of the npm package', () => {
 	const { files } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 	assert.deepEqual(files, ['src/', 'types/']);
 	assert.ok(existsSync(new URL('../src/native/load.js', import.meta.url)));
+});
+
+test('kazu.js lists exactly the native packages that exist, each at one exact version', () => {
+	const kazuPackage = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+	const names = Object.keys(PLATFORMS).map((platform) => `@kazujs/native-${platform}`);
+	assert.deepEqual(Object.keys(kazuPackage.optionalDependencies).sort(), names.sort());
+	for (const version of Object.values(kazuPackage.optionalDependencies)) assert.match(version, /^\d+\.\d+\.\d+$/);
+	assert.equal(kazuPackage.dependencies, undefined);
+	for (const platform of Object.keys(PLATFORMS)) {
+		const json = manifest(platform, kazuPackage);
+		assert.equal(json.version, kazuPackage.optionalDependencies[json.name]);
+		assert.equal(`${json.os}-${json.cpu}`, platform);
+		assert.equal(json.scripts, undefined, 'nothing runs at install time');
+	}
+});
+
+test('a built add-on is recognised by its first bytes', () => {
+	const linux = Buffer.alloc(64), windows = Buffer.alloc(256);
+	linux.write('\x7fELF', 'latin1');
+	linux.writeUInt16LE(62, 18);
+	windows.write('MZ', 'latin1');
+	windows.writeUInt32LE(128, 60);
+	windows.write('PE', 128, 'latin1');
+	windows.writeUInt16LE(0x8664, 132);
+	assert.equal(platformOf(linux), 'linux-x64');
+	assert.equal(platformOf(windows), 'win32-x64');
+	linux.writeUInt16LE(183, 18); // ARM
+	windows.writeUInt16LE(0xaa64, 132); // ARM
+	assert.equal(platformOf(linux), 'another Linux');
+	assert.equal(platformOf(windows), 'another Windows');
+	for (const bytes of [[], [0x7f, 0x45, 0x4c, 0x46], [0x4d, 0x5a], [0xcf, 0xfa, 0xed, 0xfe]]) assert.equal(platformOf(Buffer.from(bytes)), 'another system');
+});
+
+test('kazu finds the add-on in its package, and works when the package is missing or broken', () => {
+	const platform = `${process.platform}-${process.arch}`;
+	const folder = mkdtempSync(join(tmpdir(), 'kazu-'));
+	try {
+		// The same folders that `npm install kazu.js` makes.
+		const installed = join(folder, 'node_modules', 'kazu.js');
+		const native = join(folder, 'node_modules', '@kazujs', `native-${platform}`);
+		const file = `kazu-native-${platform}.node`;
+		cpSync(new URL('../src', import.meta.url), join(installed, 'src'), { recursive: true });
+		cpSync(new URL('../package.json', import.meta.url), join(installed, 'package.json'));
+		const script = `
+			import kazu from 'kazu.js';
+			let message = '';
+			try { kazu.compile('a', { engine: 'native' }); } catch (err) { message = err.message; }
+			console.log(JSON.stringify([kazu.engine.native, message, kazu.eval('sum(ncdf(x))', { x: new Float64Array(20000).fill(0.5) }), kazu.engine.last]));
+		`;
+		const run = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: folder, encoding: 'utf8' }));
+		const expected = kazu.eval('sum(ncdf(x))', { x: new Float64Array(20000).fill(0.5) }, { engine: 'js', threads: 1 });
+		const old = !process.getBuiltinModule; // Node before 20.16 can't use the add-on
+
+		const missing = run();
+		assert.equal(missing[0], false);
+		assert.match(missing[1], old ? /needs Node 20\.16/ : /there is no add-on installed/);
+		assert.equal(missing[2], expected);
+
+		mkdirSync(native, { recursive: true });
+		writeFileSync(join(native, 'package.json'), JSON.stringify({ name: `@kazujs/native-${platform}`, main: file }));
+		writeFileSync(join(native, file), 'not an add-on');
+		const broken = run();
+		assert.equal(broken[0], false);
+		assert.match(broken[1], old ? /needs Node 20\.16/ : /the add-on failed to load/);
+		assert.equal(broken[2], expected);
+
+		if (skip) return; // the rest needs a working add-on
+		rmSync(join(native, file));
+		cpSync(addonPath(), join(native, file));
+		assert.deepEqual(run(), [true, '', expected, 'native']);
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
 });

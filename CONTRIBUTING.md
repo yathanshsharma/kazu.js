@@ -78,6 +78,14 @@ This writes `native/build/kazu-native-<platform>-<arch>.node`, which kazu then f
 - **Builds on GitHub.** `.github/workflows/native.yml` builds the add-on for Windows and Linux and runs all tests with it. It runs only when started by hand (Actions > Native > Run workflow), to keep GitHub Actions use low. Please test on your own computer first.
 - It needs an Intel or AMD CPU with AVX2. On others, kazu uses WebAssembly. An ARM version was tried on an Apple M4: with one thread and 100,000 elements, `d1` was only 1.05× as fast as WebAssembly and the Black-Scholes call price 1.1×, because both work on two numbers per instruction there. That is below the 1.5× a platform needs to get a native engine.
 
+### Its npm packages
+
+Each platform has its own package, `@kazujs/native-<platform>-<arch>`, which kazu lists under `optionalDependencies`; npm installs only the one that fits. Their version is the one in that list. Raise it only when something in `native/` has changed, and then build and publish the packages again. Otherwise a new kazu.js keeps using the published ones.
+
+1. Start the Native workflow on `main` and wait until it passes. At the bottom of the run's page, download `kazu-native-win32-x64` and `kazu-native-linux-x64`, and put the `.node` file from each in `native/build/`.
+2. `npm run pack:native` checks them and writes the packages to `native/packages/`.
+3. Publish both packages (`npm publish ./native/packages/native-win32-x64`, and the same for `native-linux-x64`), and only then kazu.js, so nobody installs a kazu.js whose packages don't exist yet.
+
 ## Reference tests
 
 `test/fixtures.test.js` reads `test/fixtures/manifest.json` and checks every case. Each test prints its maximum measured error, so `npm test` shows how close kazu is, not just whether it passed. The fixture files are raw little-endian float64 and are committed, so contributors only need Node to run the tests. Only regenerate them when you add or change cases.

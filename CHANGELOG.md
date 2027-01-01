@@ -4,8 +4,12 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
 ### Added
 
+- The native engine is now part of the install on Windows and Linux with an Intel or AMD CPU (AVX2), with Node 20.16 or newer. `npm install kazu.js` adds the package that fits, `@kazujs/native-win32-x64` or `@kazujs/native-linux-x64`, as an optional dependency. They have no install scripts. `engine: 'auto'` uses it wherever it is expected to be faster; results don't change. On one thread with arrays of 100,000 (Windows, i5-7200U, Node 26), compared with WebAssembly: `d1` is about 2.0×, the Black-Scholes call price 1.9×, and `sum(x)` and softmax 2.4× as fast. On other systems nothing changes. `KAZU_NATIVE=0` turns it off.
+- `npm run pack:native` makes those packages from the add-ons that the workflow below builds.
 - A GitHub workflow (`native.yml`) builds the native add-on for Windows and Linux and runs all tests with it. It only runs when started by hand.
 
 ### Changed
