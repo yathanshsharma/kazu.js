@@ -4,6 +4,14 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- A GitHub workflow (`native.yml`) builds the native add-on for Windows and Linux and runs all tests with it. It only runs when started by hand.
+
+### Changed
+
+- The tests on GitHub run once for a pull request and once on `main`, and try older Node versions on Linux only: 7 jobs instead of up to 30.
+
 ## [0.2.1] - 2027-01-01
 
 ### Changed

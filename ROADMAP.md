@@ -35,7 +35,7 @@ kazu.js aims to give JavaScript the core of what NumPy gives Python: fast, corre
 ## Later: speed beyond one core
 
 - [x] Multi-core execution with worker threads and shared memory (automatic, with a capped override)
-- [ ] Optional native engine (`@kazujs/*` packages). Done so far: the engine itself (`native/`, in Rust), at least 2× as fast per core as WebAssembly on the Black-Scholes price, `sum` and softmax; and its own threads, without copies, for reductions too. Next: Windows, Mac, then the packages
+- [ ] Optional native engine (`@kazujs/*` packages). Done so far: the engine itself (`native/`, in Rust), at least 2× as fast per core as WebAssembly on the Black-Scholes price, `sum` and softmax; and its own threads, without copies, for reductions too. It passes all tests on Windows and Linux. Macs stay on WebAssembly, because an ARM version was hardly faster there. Next: the packages
 - [ ] Optional GPU backend, for very large arrays
 
 ## Much later: tables

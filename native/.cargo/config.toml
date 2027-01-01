@@ -1,0 +1,6 @@
+# Settings for the Rust compiler.
+
+# On Windows, put Microsoft's C runtime inside the add-on. Otherwise it would
+# need vcruntime140.dll, which not every computer has.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
