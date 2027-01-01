@@ -1,6 +1,6 @@
 {
   "name": "kazu.js",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "NumPy-style array formulas for JavaScript at handwritten-loop speed: kazu.eval('a * b + c', { a, b, c }) runs in one pass with no temporary arrays",
   "type": "module",
   "exports": {

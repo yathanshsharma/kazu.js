@@ -28,8 +28,10 @@ const APPLE_SILICON = proc?.platform === 'darwin' && proc.arch === 'arm64';
 export const HOT = Object.freeze({ minParallelNs: 20_000, overheadPerThreadNs: APPLE_SILICON ? 16_000 : 2_000 }); // 20 µs, 16 or 2 µs
 export const COLD = Object.freeze({ minParallelNs: 200_000, overheadPerThreadNs: 20_000 }); // 200 µs, 20 µs
 
-// The native engine's. The same trade-off, measured on Linux (i5-7200U, 2 threads).
-export const NATIVE_HOT = Object.freeze({ minParallelNs: 25_000, overheadPerThreadNs: 1_500 });
+// The native engine's. The same trade-off, measured on Windows (i5-7200U, 2 cores
+// with 2 hardware threads each). With 4 µs, sum(x) on 100,000 elements gets 3 threads
+// there. A 4th made such short jobs slower, most of all when other programs are busy.
+export const NATIVE_HOT = Object.freeze({ minParallelNs: 25_000, overheadPerThreadNs: 4_000 }); // 25 µs, 4 µs
 export const NATIVE_COLD = Object.freeze({ minParallelNs: 200_000, overheadPerThreadNs: 20_000 });
 
 export function normalizeThreads(value) {
