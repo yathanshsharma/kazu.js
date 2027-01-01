@@ -2,7 +2,8 @@
 // once (f64x2). Each one performs the same floating-point operations in the
 // same order as the JavaScript version, so results are bit-identical:
 //   vexp, vlog    fdlibm's exp and log, which V8's Math.exp and Math.log use
-//                 (plus V8's one special case: exp(1) is Math.E)
+//                 on Intel and AMD (src/special/explog.js elsewhere), plus V8's
+//                 one special case: exp(1) is Math.E
 //   verf, verfc   src/special/erf.js
 //   vncdf         src/special/ncdf.js
 // Branches become per-lane masks: a region's formula is computed only when at
@@ -15,7 +16,7 @@
 // A generator takes the argument's bytes and returns bytes that leave the
 // result on the stack. Lanes outside a function's fast range (exp beyond +-708, log of
 // subnormals, zero, negatives, infinities, NaN) are recomputed with the imported
-// Math.exp / Math.log.
+// exp and log of src/special/explog.js.
 
 import { V128, f64x2, i64x2, v128, ctl } from './emit.js';
 

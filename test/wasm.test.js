@@ -9,6 +9,7 @@ import kazu from '../src/index.js';
 import { CHUNK } from '../src/wasm/kernel.js';
 import { VECTOR_FUNCTIONS } from '../src/wasm/math.js';
 import { FUNCTIONS } from '../src/functions.js';
+import { fdlibmExp, fdlibmLog } from '../src/special/explog.js';
 
 const skip = kazu.engine.wasm ? false : 'WebAssembly SIMD is not available here';
 
@@ -96,6 +97,8 @@ test('exp around every branch point and its limits', { skip }, () => {
 		[708, 707.9, 709.78, 709.7827128933840, 745.13321910194110, 0.0001, 1, 2, 10],
 	);
 	both('exp(x)', { x });
+	// kazu's own exp, used only where Math.exp rounds differently (explog.js)
+	sameBits(x.map(fdlibmExp), kazu.eval('exp(x)', { x }, { threads: 1, engine: 'wasm' }), 'fdlibmExp');
 });
 
 test('log around every branch point', { skip }, () => {
@@ -104,6 +107,7 @@ test('log around every branch point', { skip }, () => {
 		[1e-300, 1e300, 3.5, 7, 1e-5],
 	);
 	both('log(x)', { x });
+	sameBits(x.map(fdlibmLog), kazu.eval('log(x)', { x }, { threads: 1, engine: 'wasm' }), 'fdlibmLog');
 });
 
 test('erf, erfc and ncdf around every branch point', { skip }, () => {

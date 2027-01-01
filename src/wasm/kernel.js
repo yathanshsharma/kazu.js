@@ -14,6 +14,7 @@ import { VECTOR_FUNCTIONS } from './math.js';
 import { children, isSquare, stepVaries } from '../codegen.js';
 import { BLOCK, SLOTS, REDUCERS, planReductions, neededSteps } from '../plan.js';
 import { pow } from '../special/pow.js';
+import { exp, log } from '../special/explog.js';
 
 export const CHUNK = 16384; // elements per array per pass; even
 
@@ -203,7 +204,7 @@ function build(program, names, isArray, ids) {
 	const regions = arrays.length + 1; // the inputs, then the output (results, or block partials)
 	const bytes = regions * CHUNK * 8;
 	reserve(bytes);
-	const instance = new WebAssembly.Instance(new WebAssembly.Module(mod.bytes()), { m: { exp: Math.exp, log: Math.log, pow, mem: memory } });
+	const instance = new WebAssembly.Instance(new WebAssembly.Module(mod.bytes()), { m: { exp, log, pow, mem: memory } });
 	const run = instance.exports.run;
 	const outBase = arrays.length * CHUNK; // in elements
 	const width = ids === null ? 0 : ids.length;
