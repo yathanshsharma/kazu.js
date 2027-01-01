@@ -232,9 +232,47 @@ Times are per call, relative to a handwritten `for` loop that computes the same 
 - **`kazu.eval`** caches each formula after the first call, so its remaining cost is allocating a fresh output array. Pass your own buffer as the third argument to avoid that.
 - **The step-by-step approach** (the pattern most array libraries use) creates a full-size temporary array for every operation: 7 for `d1`, 14 for the call price. kazu creates none. Its timing varies a lot between runs on Windows (1.8–6× the loop for `d1`), depending on how quickly the system hands out large blocks of memory.
 - In every case, all approaches produce **bit-identical** results.
-- The tables above are single-threaded.
+- The tables above are single-threaded, and were measured before the WebAssembly and native engines.
 
-**Multi-core, against Python on the same machine** (Windows, 20 hardware threads; Python 3.12 with NumPy 2.5, SciPy, NumExpr 2.14 and Numba 0.68). NumExpr and Numba run on all 20 threads and write into an existing output array, as kazu does here. Times per call; lower is better:
+### Against Python
+
+Most Python code uses NumPy, with SciPy for the normal CDF. Numba compiles a hand-written Python loop to machine code. Every library gets the same inputs on the same computer. How they compare depends on the processor and on which kazu engine runs there, so here are two computers. Times per call; lower is better.
+
+**With the native engine** (Windows, i5-7200U with 4 hardware threads, Node 26; Python 3.12 with NumPy 2.5, SciPy 1.18 and Numba 0.68):
+
+| | kazu, auto threads | kazu, 1 thread | Numba, all threads | Numba, 1 thread | NumPy (+ SciPy) |
+|---|---|---|---|---|---|
+| Call price, 1,000 | **31.5 µs** | 54.2 µs | 54.6 µs | 119 µs | 80.0 µs |
+| Call price, 100,000 | **1.95 ms** | 4.90 ms | 4.57 ms | 11.6 ms | 9.67 ms |
+| Call price, 10,000,000 | **187 ms** | 482 ms | 449 ms | 1,179 ms | 1,107 ms |
+| `d1`, 1,000 | **12.8 µs** | 13.8 µs | 16.7 µs | 13.9 µs | 19.9 µs |
+| `d1`, 100,000 | **324 µs** | 702 µs | 470 µs | 1.13 ms | 1.26 ms |
+| `d1`, 10,000,000 | **30.4 ms** | 71.4 ms | 54.3 ms | 116 ms | 289 ms |
+
+- **Against Numba**, with threads on both sides, kazu was 1.7–2.4× as fast here on the call price and 1.3–1.8× as fast on `d1`. On one thread, it was 2.2–2.5× as fast on the call price; on `d1` it was level at 1,000 elements and 1.6× as fast from 100,000 up.
+- **Against NumPy and SciPy**, which use one thread for this, kazu with threads was 2.5–5.9× as fast on the call price and 1.6–9.5× as fast on `d1`.
+- **Ordinary arrays are enough.** The native engine doesn't copy them, so `kazu.shared` arrays made no real difference.
+- This is one computer with 2 cores, measured with a build of the native engine from just before its release. Processors with more cores haven't been measured with it yet.
+
+**Without the native engine** (Apple M4 with 10 cores, Node 24, kazu 0.1.0 on WebAssembly; Python 3.11 with NumPy 2.4, SciPy 1.17 and Numba 0.68):
+
+| | kazu, auto threads | kazu, auto threads, `kazu.shared` arrays | Numba, 10 threads | Numba, 1 thread | NumPy (+ SciPy) |
+|---|---|---|---|---|---|
+| Call price, 1,000 | 17.8 µs | **15.6 µs** | 68.6 µs | 27.7 µs | 21.0 µs |
+| Call price, 100,000 | 803 µs | 699 µs | **651 µs** | 2.88 ms | 3.18 ms |
+| Call price, 10,000,000 | 64.5 ms | 54.6 ms | **51.0 ms** | 287 ms | 340 ms |
+| `d1`, 1,000 | 3.8 µs | 4.3 µs | 52.3 µs | **2.6 µs** | 4.3 µs |
+| `d1`, 100,000 | 346 µs | 182 µs | **167 µs** | 560 µs | 477 µs |
+| `d1`, 10,000,000 | 19.0 ms | **9.1 ms** | 9.8 ms | 59.6 ms | 57.0 ms |
+
+- **Numba was ahead on most large arrays here.** With `kazu.shared` arrays, kazu took 7–9% longer, except on `d1` at 10 million elements, where it took 7% less time. With ordinary arrays, it took 1.2–2.1× as long. Since then, version 0.2.0 made kazu's threads faster on Apple silicon ([changelog](CHANGELOG.md)); Numba hasn't been measured against it.
+- **Light formulas need `kazu.shared` arrays in this engine.** With ordinary arrays, copying them into shared memory costs more than the math: 19.0 ms against 9.1 ms for `d1` at 10 million.
+- **Against NumPy and SciPy**, kazu with ordinary arrays was 1.1–5.3× as fast.
+
+<details>
+<summary>Older results, from before the WebAssembly and native engines</summary>
+
+Windows, i7-13650HX with 20 hardware threads; Python 3.12 with NumPy 2.5, SciPy, NumExpr 2.14 and Numba 0.68. kazu ran on its JavaScript engine, and Numba was ahead of it on both formulas from 100,000 elements up.
 
 | | kazu, auto threads | kazu, auto threads, `kazu.shared` arrays | Numba, 20 threads | NumExpr (+ SciPy), 20 threads | NumPy (+ SciPy) |
 |---|---|---|---|---|---|
@@ -245,13 +283,7 @@ Times are per call, relative to a handwritten `for` loop that computes the same 
 | `d1`, 100,000 | 512 µs | 196 µs | **171 µs** | 304 µs | 1.18 ms |
 | `d1`, 10,000,000 | 45 ms | 13.0 ms | **11.5 ms** | 11.7 ms | 164 ms |
 
-- **Against NumPy, SciPy and NumExpr**, the tools most Python code uses, kazu with threads is 2.5–3.4× faster on the call price from 100,000 elements up. NumExpr can't fuse SciPy's normal CDF, so that part runs on one core.
-- **Numba is faster than kazu.** It compiles a hand-written Python loop to machine code that calls C's math library, and on one core it computes the call price 1.8–2.3× faster than kazu. With threads, it's 2.1–3.3× faster on the call price. On `d1` at 10 million elements, kazu, Numba and NumExpr are within 15% of each other, because memory speed is the limit there. Making kazu's `log`, `exp` and `erf` faster per core is next on the roadmap.
-- **Light formulas need `kazu.shared` arrays.** With ordinary arrays, copying them into shared memory costs more than the math (45 ms against 13 ms for `d1` at 10 million).
-- **`'auto'` adapts the thread count to the work.** On `d1` at 1,000 elements it stays on one thread (9.3 µs), while Numba and NumExpr on 20 threads take 16 µs. Numba on one thread is fastest there, at 5.5 µs.
-- Reproduce with `npm run bench -- --save`, then `python bench/python/compare.py` (needs `numpy`, `scipy`, `numexpr`, `numba`).
-
-The tables above were measured before the WebAssembly and native engines. **With it**, in the Linux VM on the same laptop (4 hardware threads, Node 22, Python 3.10 with NumPy 2.2, NumExpr 2.14 and Numba 0.68), the call price takes:
+The call price in the Linux VM on that laptop, with the WebAssembly engine (4 hardware threads, Node 22, Python 3.10 with NumPy 2.2, NumExpr 2.14 and Numba 0.68):
 
 | | 1,000 | 100,000 | 10,000,000 |
 |---|---|---|---|
@@ -262,7 +294,9 @@ The tables above were measured before the WebAssembly and native engines. **With
 | kazu, 4 threads, `kazu.shared` arrays | 15.8 µs | 1.44 ms | 150 ms |
 | Numba, 4 threads | **11.6 µs** | **1.34 ms** | **129 ms** |
 
-Numba's lead on this formula went from about 2× to 1.07–1.43×, and kazu is now faster than NumPy + SciPy from 100,000 elements up. The Windows tables will be updated after a run there.
+</details>
+
+To compare them on your own computer, run `npm run bench -- --save`, then `python bench/python/compare.py` (needs `numpy`, `scipy`, `numexpr`, `numba`).
 
 Run them yourself with `npm run bench` (add `-- --save` to keep a copy in `bench/results/`). The scripts are in [`bench/`](bench/).
 
