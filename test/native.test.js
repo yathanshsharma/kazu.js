@@ -338,7 +338,7 @@ test("the add-on's threads never keep a program from exiting", { skip: skipThrea
 		const script = `
 			import kazu from './src/index.js';
 			const y = kazu.eval('ncdf(x)', { x: new Float64Array(500000).fill(2) }, { threads: 4 });
-			console.log(kazu.engine.last, kazu.threads.last);
+			console.log(kazu.engine.last + ' ' + kazu.threads.last); // one string: numbers can be printed in color
 			${wait}
 		`;
 		const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: new URL('..', import.meta.url), encoding: 'utf8', timeout: 20_000 });

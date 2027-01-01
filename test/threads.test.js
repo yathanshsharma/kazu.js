@@ -152,7 +152,7 @@ test('worker threads never keep a program from exiting', { skip }, () => {
 		await kazu.threads.ready();
 		const x = new Float64Array(500000).fill(2);
 		const y = kazu.eval('ncdf(x) * exp(x)', { x }, { threads: 4, engine: '${engine}' });
-		console.log(kazu.threads.last, y[0]);
+		console.log(kazu.threads.last + ' ' + y[0]); // one string: numbers can be printed in color
 	`;
 	const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20_000 });
 	assert.equal(r.error, undefined, 'the child exited on its own');
