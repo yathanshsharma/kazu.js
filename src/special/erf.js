@@ -40,6 +40,8 @@
 // fdlibm's or slightly more: erfc within 1.33 eps, erf within 0.28 eps on
 // 30,000 points each. On one core, erf and erfc run 1.3-1.8x faster.
 
+import { exp } from './explog.js';
+
 // Veltkamp splitting constant, 2**27 + 1.
 const SPLIT = 134217729;
 
@@ -181,7 +183,7 @@ export function erfcTail(z, p, pl, useA) {
 	const e1 = (-p - a) - 0.5625;
 	const t = a + RS;
 	const e2 = (a - t) + RS;
-	const E = Math.exp(t);
+	const E = exp(t);
 	return (E + E * ((e1 + e2) - pl)) / z;
 }
 

@@ -12,14 +12,15 @@
 // Formula text never reaches the generated code, so a formula can only call these.
 // Every function also needs a WebAssembly version in src/wasm/math.js.
 
+import { exp, log, BUILT_IN_EXP, BUILT_IN_LOG } from './special/explog.js';
 import { erf, erfc } from './special/erf.js';
 import { ncdf } from './special/ncdf.js';
 import { pow } from './special/pow.js';
 
 export const FUNCTIONS = Object.freeze({
 	sqrt: Object.freeze({ js: 'Math.sqrt', cost: 1.5 }),
-	exp: Object.freeze({ js: 'Math.exp', cost: 8.6 }),
-	log: Object.freeze({ js: 'Math.log', cost: 6.8 }),
+	exp: Object.freeze({ ...(BUILT_IN_EXP ? { js: 'Math.exp' } : { impl: exp }), cost: 8.6 }),
+	log: Object.freeze({ ...(BUILT_IN_LOG ? { js: 'Math.log' } : { impl: log }), cost: 6.8 }),
 	erf: Object.freeze({ impl: erf, cost: 21 }),
 	erfc: Object.freeze({ impl: erfc, cost: 22 }),
 	ncdf: Object.freeze({ impl: ncdf, cost: 27 }),

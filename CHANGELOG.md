@@ -27,6 +27,7 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- On ARM processors, such as Apple silicon, the JavaScript engine's `exp`, `log`, `erf`, `erfc` and `ncdf` could differ from the WebAssembly engine's in the last digit, because `Math.exp` and `Math.log` are compiled to round differently there. Where they do, the JavaScript engine now uses its own `exp` and `log` (`src/special/explog.js`), so the engines are bit-identical there too. Nothing changes on Intel and AMD.
 - When `out` overlaps an input at another position in the same buffer, the result is now the same as without the overlap, as in NumPy. Before, a formula could read values it had just written, and the engines gave different results.
 
 ### Changed

@@ -12,6 +12,7 @@
 // is computed once.
 
 import { FUNCTIONS } from '../functions.js';
+import { exp, log } from '../special/explog.js';
 import { REDUCERS } from '../plan.js';
 import { isSquare } from '../codegen.js';
 
@@ -48,7 +49,7 @@ const ON_NUMBERS = {
 	'||': (a, b) => (a !== 0 || b !== 0 ? 1 : 0),
 	'**': FUNCTIONS.pow.impl,
 	where: (c, a, b) => (c !== 0 ? a : b),
-	sqrt: Math.sqrt, exp: Math.exp, log: Math.log, abs: Math.abs, min: Math.min, max: Math.max,
+	sqrt: Math.sqrt, exp, log, abs: Math.abs, min: Math.min, max: Math.max,
 	erf: FUNCTIONS.erf.impl, erfc: FUNCTIONS.erfc.impl, ncdf: FUNCTIONS.ncdf.impl, pow: FUNCTIONS.pow.impl,
 };
 
