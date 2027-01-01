@@ -9,10 +9,11 @@
 //      into shared memory; a worker gets a message only if the formula or the
 //      set of buffers differs from its previous job
 //   2. it bumps and notifies only the workers this job needs (idle workers sleep on)
-//   3. it computes its own slice, then waits for the others on a shared counter
+//   3. it computes pieces of the job, as the workers do, until none are left, then
+//      waits for the others on a shared counter
 // So kazu's API stays synchronous, and results are identical to one thread.
 
-import { READY, DONE, ERRORS, THREADS, N, STOP, SLOTS, WAKE, MESSAGE, slot, JOB_HEADER, JOB_SLOTS, MAX_VARIABLES, SPIN_MS } from './protocol.js';
+import { READY, DONE, ERRORS, THREADS, N, PIECE, NEXT, STOP, SLOTS, WAKE, MESSAGE, slot, takePieces, JOB_HEADER, JOB_SLOTS, MAX_VARIABLES, SPIN_MS } from './protocol.js';
 
 const proc = typeof process === 'object' && process !== null ? process : null;
 const getBuiltin = typeof proc?.getBuiltinModule === 'function' ? proc.getBuiltinModule.bind(proc) : null;
@@ -137,10 +138,10 @@ const sameList = (a, b) => a !== null && a.length === b.length && a.every((x, i)
 /**
  * Run a job on `threads` threads: `threads - 1` workers plus the main thread.
  * `values[j]` is a shared Float64Array or a number; `target` is the shared output.
- * `mainSlice(start, end)` computes the main thread's part. `engine` is passed on
- * to the workers, which compile the formula with it.
+ * Threads take `piece` elements at a time, and `mainSlice(start, end)` computes the
+ * main thread's. `engine` is passed on to the workers, which compile the formula with it.
  */
-export function runParallel(formula, names, values, target, n, threads, mainSlice, engine = 'auto') {
+export function runParallel(formula, names, values, target, n, threads, piece, mainSlice, engine = 'auto') {
 	const p = pool;
 	const { ctl, job } = p;
 	const helpers = threads - 1;
@@ -181,6 +182,8 @@ export function runParallel(formula, names, values, target, n, threads, mainSlic
 	}
 
 	Atomics.store(ctl, N, n);
+	Atomics.store(ctl, PIECE, piece);
+	Atomics.store(ctl, NEXT, 0);
 	Atomics.store(ctl, THREADS, threads);
 	Atomics.store(ctl, DONE, 0);
 	Atomics.store(ctl, ERRORS, 0);
@@ -189,9 +192,8 @@ export function runParallel(formula, names, values, target, n, threads, mainSlic
 		Atomics.notify(ctl, slot(w, WAKE)); // cheap if the worker is still spinning
 	}
 
-	const chunk = Math.ceil(n / threads);
 	try {
-		mainSlice(0, Math.min(n, chunk));
+		takePieces(ctl, n, mainSlice);
 	} finally {
 		// spin briefly (workers are often already done), then sleep
 		let done;

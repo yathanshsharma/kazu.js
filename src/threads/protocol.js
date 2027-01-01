@@ -7,7 +7,9 @@ export const ERRORS = 2;    // workers whose job threw
 export const THREADS = 3;   // threads in the current job (main thread + THREADS - 1 workers)
 export const N = 4;         // elements in the current job
 export const STOP = 5;      // 1 = shut down
-export const SLOTS = 6;     // per worker w, two Int32 slots from SLOTS + 2w:
+export const PIECE = 6;     // elements in one piece of the current job
+export const NEXT = 7;      // the next piece nobody has taken yet; threads take one by adding 1
+export const SLOTS = 8;     // per worker w, two Int32 slots from SLOTS + 2w:
 export const WAKE = 0;      //   +0: job counter; worker w waits on it, and only the workers
                             //       a job needs are bumped and notified
 export const MESSAGE = 1;   //   +1: setup messages posted to worker w so far
@@ -29,6 +31,18 @@ export const JOB_SLOTS = JOB_HEADER + 2 * MAX_VARIABLES;
 // before sleeping, so back-to-back calls don't pay for a full wake-up (which
 // costs tens to hundreds of microseconds, depending on the OS).
 export const SPIN_MS = 0.1;
+
+// Take pieces of the current job until none are left, calling compute(start, end)
+// for each. Every element is in exactly one piece, and computing it doesn't depend
+// on the others, so results are the same whichever thread takes which piece.
+export function takePieces(control, n, compute) {
+	const size = Atomics.load(control, PIECE);
+	for (;;) {
+		const start = Atomics.add(control, NEXT, 1) * size;
+		if (start >= n) return;
+		compute(start, Math.min(n, start + size));
+	}
+}
 
 // Spin until control[at] differs from `value` or the time runs out, then sleep.
 export function waitWhileEqual(control, at, value) {

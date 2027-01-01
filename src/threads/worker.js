@@ -1,11 +1,11 @@
 // A kazu worker thread. It waits until the main thread bumps its wake slot, reads the job from
-// shared memory, runs the same compiled formula on its slice of the shared
+// shared memory, runs the same compiled formula on pieces of the shared
 // arrays, and reports back through a shared counter. See protocol.js.
 
 import { workerData, receiveMessageOnPort } from 'node:worker_threads';
 import { compile } from '../index.js';
 import { GIVEN_REDUCTIONS } from '../plan.js';
-import { READY, DONE, ERRORS, THREADS, N, STOP, WAKE, MESSAGE, slot, JOB_HEADER, waitWhileEqual } from './protocol.js';
+import { READY, DONE, ERRORS, THREADS, N, STOP, WAKE, MESSAGE, slot, JOB_HEADER, takePieces, waitWhileEqual } from './protocol.js';
 
 const { control, jobBuffer, index, port } = workerData;
 const ctl = new Int32Array(control);
@@ -52,22 +52,22 @@ for (;;) {
 		}
 
 		const n = Atomics.load(ctl, N);
-		const chunk = Math.ceil(n / threads);
-		const start = Math.min(n, (index + 1) * chunk);
-		const end = Math.min(n, start + chunk);
-		const length = end - start;
-		if (length > 0) {
-			const scope = {};
-			const reductions = []; // '#r<i>': results of the formula's reductions, computed by the main thread
-			for (let j = 0; j < names.length; j++) {
-				const slot = JOB_HEADER + 2 * j;
-				const b = job[slot];
-				const value = b < 0 ? job[slot + 1] : new Float64Array(buffers[b], job[slot + 1] + start * 8, length);
-				if (names[j].startsWith('#r')) reductions[Number(names[j].slice(2))] = value;
-				else scope[names[j]] = value;
-			}
-			run(scope, new Float64Array(buffers[job[1]], job[2] + start * 8, length), reductions.length ? { [GIVEN_REDUCTIONS]: reductions } : undefined);
+		const scope = {};
+		const arrays = []; // [name, whole array]: each piece gets its part of these
+		const reductions = []; // '#r<i>': results of the formula's reductions, computed by the main thread
+		for (let j = 0; j < names.length; j++) {
+			const at = JOB_HEADER + 2 * j;
+			const b = job[at];
+			if (b >= 0) arrays.push([names[j], new Float64Array(buffers[b], job[at + 1], n)]);
+			else if (names[j].startsWith('#r')) reductions[Number(names[j].slice(2))] = job[at + 1];
+			else scope[names[j]] = job[at + 1];
 		}
+		const out = new Float64Array(buffers[job[1]], job[2], n);
+		const options = reductions.length ? { [GIVEN_REDUCTIONS]: reductions } : undefined;
+		takePieces(ctl, n, (start, end) => {
+			for (const [name, array] of arrays) scope[name] = array.subarray(start, end);
+			run(scope, out.subarray(start, end), options);
+		});
 	} catch (err) {
 		Atomics.add(ctl, ERRORS, 1);
 		port.postMessage({ error: err && err.message ? err.message : String(err) });

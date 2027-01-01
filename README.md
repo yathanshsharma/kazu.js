@@ -25,7 +25,7 @@ JavaScript can't overload `*` or `+` for arrays, so most array libraries make yo
 
 > kazu (数) is Japanese for "number."
 >
-> **Status:** early (0.1.x). The API may change before 1.0. Feedback is very welcome.
+> **Status:** early (0.2.x). The API may change before 1.0. Feedback is very welcome.
 
 ## Install
 
@@ -147,6 +147,7 @@ kazu.threads.last                         // threads used by the last call
 
 - **Any requested count is capped** at run time to the CPU's hardware threads and to the number of elements.
 - **Results are identical** to one thread, bit for bit, because every thread runs the same compiled loop.
+- **Fast and slow cores:** on Apple silicon, each thread takes small pieces of the work, one after another, so the fast cores do more of it instead of waiting for the slow ones.
 - **Shared arrays avoid copying.** Threads work on shared memory. Ordinary arrays are copied in on each threaded call, and arrays made with `kazu.shared(n)` (or `kazu.shared(values)`) aren't, which matters most for light formulas:
 
   ```js
