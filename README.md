@@ -166,7 +166,7 @@ kazu.engine.wasm                              // whether WebAssembly SIMD is ava
 kazu.engine.last                              // 'js' or 'wasm': what the last call used
 ```
 
-- **Same answers.** The WebAssembly versions of `exp`, `log`, `erf`, `erfc` and `ncdf` perform the same floating-point operations in the same order as the JavaScript ones (and as V8's `Math.exp` and `Math.log` on Intel and AMD). On ARM processors, such as Apple silicon, the built-in `Math.exp` and `Math.log` round some results differently, so kazu's JavaScript engine uses its own there. The tests check this bit for bit, around every branch point and on every reference case.
+- **Same answers.** The WebAssembly versions of `exp`, `log`, `erf`, `erfc` and `ncdf` perform the same floating-point operations in the same order as the JavaScript ones (and as V8's `Math.exp` and `Math.log` on Intel and AMD). On Apple silicon and on Linux for ARM, the built-in `Math.exp` and `Math.log` round some results differently, so kazu's JavaScript engine uses its own there. The tests check this bit for bit, around every branch point and on every reference case.
 - **Faster where it matters.** The Black-Scholes price runs about 1.4–1.6× faster per core, and threads use the WebAssembly engine too.
 - **Browsers:** some browsers, Chrome among them, refuse to compile larger WebAssembly modules synchronously on the main thread. There, kazu quietly uses JavaScript.
 

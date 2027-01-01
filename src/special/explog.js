@@ -1,8 +1,8 @@
 // exp(x) and log(x) with the same last digit on every computer.
 //
 // Math.exp and Math.log are fdlibm's in V8 (Node, Chrome), but their last digit
-// depends on how the JavaScript engine was compiled. On ARM processors, such as
-// Apple silicon, the C compiler turns a * b + c into one instruction that rounds
+// depends on how the JavaScript engine was compiled. On Apple silicon
+// and on Linux for ARM, the C compiler turns a * b + c into one instruction that rounds
 // once instead of twice, so some results (up to 4% for log, 0.05% for exp)
 // differ from Intel and AMD by one unit in the last place. Other browsers may use other algorithms.
 // The WebAssembly and native engines round every operation, so the JavaScript
@@ -94,21 +94,26 @@ export function fdlibmLog(x) {
 	return hi - ((s * (f - R) - lo) - f);
 }
 
-// Numbers (in thousandths) whose exp changes when a * b + c is rounded once.
-// Such numbers are rare, about 1 in 2,500, so a few random ones could miss it.
-const TELLING = [-19792, -19785, -18296, -17625, -12355, -9322, -5210, -5203, -4513, -2356, -1801, -1088, -331, 392,
+// Numbers whose last digit changes when a * b + c is rounded once. They are rare:
+// about 1 in 2,500 for exp, and for log as rare as 1 in 65,000 (Linux on ARM), so
+// trying ordinary numbers isn't enough.
+const TELLING_EXP = [-19792, -19785, -18296, -17625, -12355, -9322, -5210, -5203, -4513, -2356, -1801, -1088, -331, 392,
 	891, 2466, 4622, 5951, 6600, 6675, 6677, 7310, 10743, 11363, 12786, 15372, 18349].map((i) => i / 1000);
+const TELLING_LOG = [1.3631037717396597, 0.7134949761258168, 1.3455052237166876, 1.4989198053326074, 1.5564525056054914,
+	1.4068459833252944, 1.3734317531422544, 1.3555654111676447, 0.7176722014496332, 1.4344646040626008, 1.4936080503057816,
+	1.454477569328063, 5.688662518943791, 2.650144002027089, 9.326803895029064, 4.758772931503528];
 
 // Whether the built-in function gives the same results as kazu's own on the
 // telling numbers and on 1,000 others. Runs once, when kazu is loaded.
-function agrees(builtIn, ours, from, to) {
+function agrees(builtIn, ours, telling, from, to) {
 	const same = (x) => Object.is(builtIn(x), ours(x));
 	for (let i = 0; i < 1000; i++) {
 		if (!same(from + (to - from) * ((i * 0.6180339887498949) % 1))) return false;
 	}
-	return same(1) && TELLING.every(same);
+	return same(1) && telling.every(same);
 }
-export const BUILT_IN_EXP = agrees(Math.exp, fdlibmExp, -20, 20);
-export const BUILT_IN_LOG = agrees(Math.log, fdlibmLog, 0.7, 1.4);
-export const exp = BUILT_IN_EXP ? Math.exp : fdlibmExp;
-export const log = BUILT_IN_LOG ? Math.log : fdlibmLog;
+// Both or neither: if one of them rounds differently, so may the other, even if
+// none of the numbers above shows it.
+export const BUILT_IN = agrees(Math.exp, fdlibmExp, TELLING_EXP, -20, 20) && agrees(Math.log, fdlibmLog, TELLING_LOG, 0.7, 1.4);
+export const exp = BUILT_IN ? Math.exp : fdlibmExp;
+export const log = BUILT_IN ? Math.log : fdlibmLog;
