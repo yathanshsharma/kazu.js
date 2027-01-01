@@ -2,7 +2,9 @@
 
 All notable changes to kazu.js. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0.0, any release may change the API.
 
-## [0.1.0] - Unreleased
+## [Unreleased]
+
+## [0.1.0] - 2027-01-01
 
 ### Added
 
@@ -37,7 +39,7 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 
 ## [0.0.2] - never published to npm
 
-These changes reach npm with 0.1.0.
+These changes reached npm with 0.1.0.
 
 ### Added
 
