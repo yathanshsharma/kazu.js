@@ -75,7 +75,8 @@ This writes `native/build/kazu-native-<platform>-<arch>.node`, which kazu then f
 - **Shared constants.** `native/src/constants.rs` is written by `node native/tools/constants.mjs`; run it after changing a constant in `src/special/`.
 - **Its own threads.** `native/src/threads.rs` keeps helper threads that wait for work between calls. They read and write JavaScript's arrays directly, so native calls use neither the workers in `src/threads/` nor `kazu.shared`. Work is divided at multiples of 256 elements, and in reductions at every fourth block, so each element and each block is computed exactly as on one thread.
 - **How many threads.** `src/native/kernel.js` estimates each part of a call, and `NATIVE_HOT` and `NATIVE_COLD` in `src/threads/policy.js` say what handing out work costs (`HOT`, `COLD` and `pieceSize` do so for the other engines). After changing any of them, `npm run bench:auto` must not show `'auto'` slower than one thread. Run it on a machine that is doing nothing else.
-- It needs a CPU with AVX2 for now. On others, kazu uses WebAssembly.
+- **Builds on GitHub.** `.github/workflows/native.yml` builds the add-on for Windows and Linux and runs all tests with it. It runs only when started by hand (Actions > Native > Run workflow), to keep GitHub Actions use low. Please test on your own computer first.
+- It needs an Intel or AMD CPU with AVX2. On others, kazu uses WebAssembly. An ARM version was tried on an Apple M4: with one thread and 100,000 elements, `d1` was only 1.05× as fast as WebAssembly and the Black-Scholes call price 1.1×, because both work on two numbers per instruction there. That is below the 1.5× a platform needs to get a native engine.
 
 ## Reference tests
 

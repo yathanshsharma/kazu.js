@@ -1,7 +1,10 @@
 name: CI
 
+# Once for a pull request and once when it reaches main, not for every push to
+# every branch. The native engine has its own workflow, native.yml.
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -12,7 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest, ubuntu-24.04-arm, windows-11-arm]
-        node: [20, 22, 24]
+        node: [24]
+        include: # older versions on one system are enough
+          - { os: ubuntu-latest, node: 20 }
+          - { os: ubuntu-latest, node: 22 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
