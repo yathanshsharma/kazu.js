@@ -21,11 +21,11 @@ JavaScript can't overload `*` or `+` for arrays, so most array libraries make yo
 - **Accurate.** Checked against NumPy, SciPy and exact values on over 75,000 reference points. `erf`, `erfc` and the normal CDF are within about 2 units in the last place of the exact answer, including far into the tails ([accuracy](#accuracy)).
 - **Safe by default.** Shapes are checked, NaN propagates, and the formula is parsed, never passed to `eval`.
 - **Uses every core.** Large calls are split across worker threads automatically, with results identical to one thread ([multi-core](#multi-core)).
-- **Runs where Node runs.** Pure JavaScript plus WebAssembly that kazu generates itself: no native build step, no Python, no GPU required.
+- **Runs where Node runs.** Pure JavaScript plus WebAssembly that kazu generates itself, and on Windows and Linux an optional prebuilt native engine that npm adds on its own. Nothing is compiled when you install it, and it needs no Python and no GPU.
 
 > kazu (数) is Japanese for "number."
 >
-> **Status:** early (0.2.x). The API may change before 1.0. Feedback is very welcome.
+> **Status:** early (0.3.x). The API may change before 1.0. Feedback is very welcome.
 
 ## Install
 
@@ -158,20 +158,33 @@ kazu.threads.last                         // threads used by the last call
 
 ### Engines
 
-kazu has two engines, and they give bit-identical results: a JavaScript loop, and WebAssembly SIMD, which works on two values at a time. For each formula, kazu estimates which engine is faster per element and how long the arrays must be to repay copying them into WebAssembly memory. WebAssembly wins on `exp`, `erf`, `erfc`, `ncdf`, comparisons, `where`, `min` and `max` (no unpredictable branches), from a few dozen elements for the Black-Scholes price to a few hundred for `exp` alone. JavaScript stays faster for plain arithmetic, for `pow`, and for `where` with expensive branches, since it computes only the branch it needs. Nothing is installed or built: kazu writes the WebAssembly itself, from the formula's syntax tree.
+kazu has three engines, and they give bit-identical results: a JavaScript loop; WebAssembly SIMD, which works on two values at a time; and a [native engine](#the-native-engine), a small add-on that works on four. The native one exists for Windows and Linux on Intel and AMD, and kazu uses it there wherever it expects it to be faster. Everywhere else, kazu chooses between the other two. For each formula, it estimates which engine is faster per element and how long the arrays must be to repay copying them into WebAssembly memory. WebAssembly wins on `exp`, `erf`, `erfc`, `ncdf`, comparisons, `where`, `min` and `max` (no unpredictable branches), from a few dozen elements for the Black-Scholes price to a few hundred for `exp` alone. JavaScript stays faster for plain arithmetic, for `pow`, and for `where` with expensive branches, since it computes only the branch it needs. kazu writes the WebAssembly itself, from the formula's syntax tree.
 
 ```js
 kazu.eval(formula, scope, { engine: 'js' })   // force JavaScript
 kazu.eval(formula, scope, { engine: 'wasm' }) // force WebAssembly (throws where SIMD isn't available)
+kazu.eval(formula, scope, { engine: 'native' }) // force the native engine (throws where it isn't available, and says why)
 kazu.engine.wasm                              // whether WebAssembly SIMD is available here
-kazu.engine.last                              // 'js' or 'wasm': what the last call used
+kazu.engine.native                            // whether the native engine is available here
+kazu.engine.last                              // 'js', 'wasm' or 'native': what the last call used
 ```
 
 - **Same answers.** The WebAssembly versions of `exp`, `log`, `erf`, `erfc` and `ncdf` perform the same floating-point operations in the same order as the JavaScript ones (and as V8's `Math.exp` and `Math.log` on Intel and AMD). On Apple silicon and on Linux for ARM, the built-in `Math.exp` and `Math.log` round some results differently, so kazu's JavaScript engine uses its own there. The tests check this bit for bit, around every branch point and on every reference case.
 - **Faster where it matters.** The Black-Scholes price runs about 1.4–1.6× faster per core, and threads use the WebAssembly engine too.
 - **Browsers:** some browsers, Chrome among them, refuse to compile larger WebAssembly modules synchronously on the main thread. There, kazu quietly uses JavaScript.
 
-A third engine, a native add-on, is in development. It has its own threads, which use ordinary arrays without copying them. It isn't published yet, and kazu works the same without it. See [CONTRIBUTING.md](CONTRIBUTING.md#the-native-engine).
+#### The native engine
+
+`npm install kazu.js` also installs a small package with the native engine, if there is one for your system. There is nothing to set up, no install script runs, and kazu works the same without it, only slower.
+
+- **How much faster:** on one thread with arrays of 100,000, compared with WebAssembly, `d1` is about 2.0×, the Black-Scholes price 1.9×, and `sum(x)` and softmax 2.4× as fast (Windows, i5-7200U, Node 26). Short arrays gain less or nothing, and kazu then uses the other engines.
+- **Its own threads** read and write ordinary arrays directly, so it needs no `kazu.shared` arrays to avoid copying, and it runs reductions on several threads too.
+- **Where it runs:** Windows and Linux on a 64-bit Intel or AMD CPU with AVX2 (most since about 2013), with Node 20.16 or newer (22.3 or newer for Node 22). It is built on Ubuntu 22.04; on older Linux systems, and on Alpine, kazu uses WebAssembly. So it does on Macs, where a native engine was hardly faster.
+- **`pow` on arrays** has no native version yet, so formulas with it run on the other engines. `x ** 2` does have one.
+- **Is it there?** `kazu.engine.native` tells you, and `{ engine: 'native' }` throws an error that says why not.
+- **To do without it,** set the environment variable `KAZU_NATIVE=0`, or install with `npm install kazu.js --omit=optional`.
+
+The source is in [`native/`](native/), written in Rust without any third-party code. See [CONTRIBUTING.md](CONTRIBUTING.md#the-native-engine).
 
 Coming from NumPy, NumExpr or SciPy? See [NumPy → kazu.js](docs/numpy-to-kazu.md).
 
@@ -238,7 +251,7 @@ Times are per call, relative to a handwritten `for` loop that computes the same 
 - **`'auto'` adapts the thread count to the work.** On `d1` at 1,000 elements it stays on one thread (9.3 µs), while Numba and NumExpr on 20 threads take 16 µs. Numba on one thread is fastest there, at 5.5 µs.
 - Reproduce with `npm run bench -- --save`, then `python bench/python/compare.py` (needs `numpy`, `scipy`, `numexpr`, `numba`).
 
-The tables above were measured before the WebAssembly engine. **With it**, in the Linux VM on the same laptop (4 hardware threads, Node 22, Python 3.10 with NumPy 2.2, NumExpr 2.14 and Numba 0.68), the call price takes:
+The tables above were measured before the WebAssembly and native engines. **With it**, in the Linux VM on the same laptop (4 hardware threads, Node 22, Python 3.10 with NumPy 2.2, NumExpr 2.14 and Numba 0.68), the call price takes:
 
 | | 1,000 | 100,000 | 10,000,000 |
 |---|---|---|---|
@@ -255,7 +268,7 @@ Run them yourself with `npm run bench` (add `-- --save` to keep a copy in `bench
 
 ## Roadmap
 
-Next up: WebAssembly with no copying for `kazu.shared` arrays, more functions (`sin`, `cos`, `tan`, `log10`, `log2`, `floor`, `ceil`, `round`), 2D arrays with NumPy-style broadcasting, and the optional native engine as installable packages. See [ROADMAP.md](ROADMAP.md).
+Next up: WebAssembly with no copying for `kazu.shared` arrays, more functions (`sin`, `cos`, `tan`, `log10`, `log2`, `floor`, `ceil`, `round`), and 2D arrays with NumPy-style broadcasting. See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 

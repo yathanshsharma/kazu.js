@@ -27,8 +27,8 @@ jobs:
           # The oldest Ubuntu on offer: an add-on built there also runs on newer Linux systems.
           - { platform: linux-x64, os: ubuntu-22.04 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: npm run build:native # GitHub's machines already have Rust
@@ -37,7 +37,7 @@ jobs:
       - run: npm test
       - if: inputs.bench
         run: npm run bench:engines
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: kazu-native-${{ matrix.platform }}
           path: native/build/kazu-native-${{ matrix.platform }}.node

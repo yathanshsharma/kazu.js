@@ -1,6 +1,6 @@
 {
   "name": "kazu.js",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "NumPy-style array formulas for JavaScript at handwritten-loop speed: kazu.eval('a * b + c', { a, b, c }) runs in one pass with no temporary arrays",
   "type": "module",
   "exports": {
@@ -21,11 +21,16 @@
   "scripts": {
     "test": "node --test",
     "build:native": "node native/tools/build.mjs",
+    "pack:native": "node native/tools/package.mjs",
     "bench": "node --expose-gc bench/run.mjs",
     "bench:engines": "node bench/engines.mjs",
     "bench:auto": "node bench/auto.mjs",
     "bench:threads": "node bench/experiments/threads.mjs",
     "bench:dispatch": "node bench/dispatch.mjs"
+  },
+  "optionalDependencies": {
+    "@kazujs/native-linux-x64": "0.3.0",
+    "@kazujs/native-win32-x64": "0.3.0"
   },
   "publishConfig": {
     "access": "public"
