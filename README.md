@@ -249,7 +249,7 @@ Most Python code uses NumPy, with SciPy for the normal CDF. Numba compiles a han
 | `d1`, 100,000 | **324 µs** | 702 µs | 470 µs | 1.13 ms | 1.26 ms |
 | `d1`, 10,000,000 | **30.4 ms** | 71.4 ms | 54.3 ms | 116 ms | 289 ms |
 
-- **Against Numba**, with threads on both sides, kazu was 1.7–2.4× as fast here on the call price and 1.3–1.8× as fast on `d1`. On one thread, it was 2.2–2.5× as fast on the call price; on `d1` it was level at 1,000 elements and 1.6× as fast from 100,000 up.
+- **Against Numba**, with threads on both sides, kazu was 1.7–2.4× as fast here on the call price and 1.3–1.8× as fast on `d1`. On one thread, it was 2.2–2.4× as fast on the call price; on `d1` it was level at 1,000 elements and 1.6× as fast from 100,000 up.
 - **Against NumPy and SciPy**, which use one thread for this, kazu with threads was 2.5–5.9× as fast on the call price and 1.6–9.5× as fast on `d1`.
 - **Ordinary arrays are enough.** The native engine doesn't copy them, so `kazu.shared` arrays made no real difference.
 - This is one computer with 2 cores, measured with a build of the native engine from just before its release. Processors with more cores haven't been measured with it yet.
