@@ -18,6 +18,7 @@ import { random } from './harness.mjs';
 const argument = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const engine = argument('engine') ?? (kazu.engine.native ? 'native' : 'wasm');
 const lengths = (argument('n') ?? '1000,3000,10000,30000,100000,1000000').split(',').map(Number);
+const WARM_UP_MS = 400; // long enough for a CPU that was nearly idle to reach full speed again
 const ROUNDS = 15;
 const ROUND_MS = 4;
 const PAUSED_CALLS = 25;
@@ -63,7 +64,7 @@ for (const n of lengths) {
 		const call = (threads) => run(scope, out, { threads });
 		const start = performance.now();
 		let count = 0;
-		while (performance.now() - start < 30 || count < 3) { settings.forEach(call); count++; } // warm up
+		while (performance.now() - start < WARM_UP_MS || count < 3) { settings.forEach(call); count++; } // warm up
 		const repeats = Math.max(1, Math.round(2 * ROUND_MS * count / (performance.now() - start)));
 		let times = [[], []];
 		for (let round = 0; round < ROUNDS; round++) {

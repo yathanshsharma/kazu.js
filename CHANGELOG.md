@@ -4,6 +4,16 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-01
+
+### Changed
+
+- Native engine (not included in the npm package): `threads: 'auto'` uses fewer threads for short jobs, for example 3 instead of 4 for `sum(x)` on 100,000 elements. On a CPU with 2 cores and 4 hardware threads, the 4th cost more than it brought there. In a loop on Windows (i5-7200U, Node 26), `sum(x)` on 100,000 elements went from about 45 to 40 µs, and from about 54 to 46 µs while another program kept one thread busy. `exp(x)` on 20,000 elements got slower, from 41 to 44 µs. Longer jobs use as many threads as before on this CPU. On CPUs with more cores, medium-sized jobs also get fewer threads than before; that wasn't timed. Results don't change.
+
+### Fixed
+
+- `npm run bench:auto` warms up for longer before each measurement. It measured right after a series of pauses, while the CPU was still running slowly, so its results varied a lot: for `sum(x)` on 100,000 elements, threads looked anywhere from 22% slower to 27% faster than one thread. With the longer warm-up they were 32–45% faster in three runs.
+
 ## [0.2.0] - 2027-01-01
 
 ### Changed
@@ -19,7 +29,7 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
   | Call price, 10,000,000, ordinary arrays | 65.3 ms | 61.0 ms |
 
   A few small, light calls got slower: `S * K + T` on `kazu.shared` arrays of 30,000 elements went from 9 to 15 µs, and `d1` on ordinary arrays of 3,000 from 10 to 12 µs.
-- On other machines, the thread count is chosen as before and each thread's share is the same size. The one difference is that threads take the shares in whatever order they wake up. This wasn't timed there.
+- On other machines, the thread count is chosen as before and each thread's share is the same size. The one difference is that threads take the shares in whatever order they wake up. On Windows (i5-7200U, Node 26), 0.2.0 is on average within 2% of 0.1.0 in both engines, which is within the noise. `x * y + x` on 30,000 elements may be about 5% (2 µs) slower.
 
 ## [0.1.0] - 2027-01-01
 
