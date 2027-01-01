@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import kazu, { compile, shared } from '../src/index.js';
+import { pieceSize } from '../src/threads/policy.js';
 
 const on = kazu.threads.supported;
 const skip = on ? false : 'worker threads are not available here';
@@ -71,6 +72,31 @@ test('threaded results are bit-identical to one thread', { skip }, () => {
 		const ref = kazu.eval(CALL, s, { threads: 1, engine });
 		for (const t of counts) assert.ok(same(kazu.eval(CALL, s, { threads: t, engine }), ref), `n=${n} threads=${t}`);
 	}
+});
+
+test('every thread count gives the same bits, whichever thread takes which piece', { skip }, () => {
+	// The last formula has a reduction, which workers receive already computed.
+	for (const f of [CALL, 'S * K + T', 'S / mean(S) * exp(-r * T)']) {
+		for (const n of [3_001, 40_003]) {
+			const { S, K, T, r, v } = book(n);
+			const scope = Object.fromEntries(Object.entries({ S, K, T, r, v }).filter(([name]) => new RegExp(`\\b${name}\\b`).test(f)));
+			const ref = kazu.eval(f, scope, { threads: 1, engine });
+			for (let t = 2; t <= Math.min(kazu.threads.max, 16); t++) {
+				for (let again = 0; again < 5; again++) { // pieces fall differently each time
+					assert.ok(same(kazu.eval(f, scope, { threads: t, engine }), ref), `${f} n=${n} threads=${t}`);
+					assert.equal(kazu.threads.last, t);
+				}
+			}
+		}
+	}
+});
+
+test('pieces: an equal share by default, smaller where cores differ, never tiny', () => {
+	assert.equal(pieceSize(1000, 10, 4, 1), 250);
+	assert.equal(pieceSize(1001, 10, 4, 1), 251);
+	assert.equal(pieceSize(1_000_000, 10, 4, 8), 31_250);
+	assert.equal(pieceSize(40_000, 10, 4, 8), 2_000, 'at least 20 µs of work');
+	assert.equal(pieceSize(1000, 10, 4, 8), 250, 'never more than an equal share');
 });
 
 test('shared, ordinary and offset inputs all give the same result', { skip }, () => {

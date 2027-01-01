@@ -13,7 +13,7 @@
 import { parse } from './parse.js';
 import { collectNames, buildKernel, buildReducePass, estimateCost, stepVaries } from './codegen.js';
 import { planReductions, finish, BLOCK, SLOTS, GIVEN_REDUCTIONS } from './plan.js';
-import { normalizeThreads, chooseThreads, isSizeable, HOT, COLD } from './threads/policy.js';
+import { normalizeThreads, chooseThreads, isSizeable, pieceSize, HOT, COLD } from './threads/policy.js';
 import * as pool from './threads/pool.js';
 import * as wasm from './wasm/kernel.js';
 import * as native from './native/kernel.js';
@@ -195,7 +195,7 @@ export function compile(formula, options = {}) {
 			copyResult = out === undefined;
 		}
 
-		pool.runParallel(formula, [...names, ...redNames], [...shared, ...reds], target, n, threads, (start, end) => {
+		pool.runParallel(formula, [...names, ...redNames], [...shared, ...reds], target, n, threads, pieceSize(n, cost, threads), (start, end) => {
 			const len = end - start;
 			const slice = shared.map((v, j) => (isArray[j] ? v.subarray(start, end) : v));
 			kernel(...slice, ...reds, target.subarray(start, end), len);

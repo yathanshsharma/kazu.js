@@ -74,7 +74,7 @@ This writes `native/build/kazu-native-<platform>-<arch>.node`, which kazu then f
 - **Check, then run.** A mistake in native code can crash Node, so `native/src/lib.rs` and `Program::new` check every argument first. `test/native.test.js` passes bad ones on purpose.
 - **Shared constants.** `native/src/constants.rs` is written by `node native/tools/constants.mjs`; run it after changing a constant in `src/special/`.
 - **Its own threads.** `native/src/threads.rs` keeps helper threads that wait for work between calls. They read and write JavaScript's arrays directly, so native calls use neither the workers in `src/threads/` nor `kazu.shared`. Work is divided at multiples of 256 elements, and in reductions at every fourth block, so each element and each block is computed exactly as on one thread.
-- **How many threads.** `src/native/kernel.js` estimates each part of a call, and `NATIVE_HOT` and `NATIVE_COLD` in `src/threads/policy.js` say what handing out work costs. After changing either, `npm run bench:auto` must not show `'auto'` slower than one thread. Run it on a machine that is doing nothing else.
+- **How many threads.** `src/native/kernel.js` estimates each part of a call, and `NATIVE_HOT` and `NATIVE_COLD` in `src/threads/policy.js` say what handing out work costs (`HOT`, `COLD` and `pieceSize` do so for the other engines). After changing any of them, `npm run bench:auto` must not show `'auto'` slower than one thread. Run it on a machine that is doing nothing else.
 - It needs a CPU with AVX2 for now. On others, kazu uses WebAssembly.
 
 ## Reference tests

@@ -16,7 +16,16 @@
 // A number asks for that many threads. Every result is capped at run time to
 // the CPU's hardware threads, and to the number of elements.
 
-export const HOT = Object.freeze({ minParallelNs: 20_000, overheadPerThreadNs: 2_000 });    // 20 µs, 2 µs
+// Apple silicon mixes fast and slow cores (an M4 has 4 and 6), and Node can't tell
+// which is which. Two things differ there:
+//   - each thread's share is cut into smaller pieces (see pieceSize), so the fast
+//     cores do more of them instead of waiting for the slow ones
+//   - an extra thread is likely to be on a slow core, so it has to be worth more
+// Measured on an M4 with macOS. Other machines keep one equal share per thread.
+const proc = typeof process === 'object' && process !== null ? process : null; // browsers have none
+const APPLE_SILICON = proc?.platform === 'darwin' && proc.arch === 'arm64';
+
+export const HOT = Object.freeze({ minParallelNs: 20_000, overheadPerThreadNs: APPLE_SILICON ? 16_000 : 2_000 }); // 20 µs, 16 or 2 µs
 export const COLD = Object.freeze({ minParallelNs: 200_000, overheadPerThreadNs: 20_000 }); // 200 µs, 20 µs
 
 // The native engine's. The same trade-off, measured on Linux (i5-7200U, 2 threads).
@@ -45,4 +54,16 @@ export function chooseThreads(setting, n, costPerElement, max, { minParallelNs, 
 		return Math.max(1, Math.min(max, n, ideal));
 	}
 	return Math.min(setting, max, n);
+}
+
+const PIECES_PER_THREAD = APPLE_SILICON ? 8 : 1;
+const MIN_PIECE_NS = 20_000; // smaller pieces cost more to hand out than they save
+
+/**
+ * How many elements a thread takes at a time: at most an equal share, n / threads.
+ */
+export function pieceSize(n, costPerElement, threads, piecesPerThread = PIECES_PER_THREAD) {
+	const share = Math.ceil(n / threads);
+	const piece = Math.ceil(n / (threads * piecesPerThread));
+	return Math.min(share, Math.max(piece, Math.ceil(MIN_PIECE_NS / costPerElement)));
 }

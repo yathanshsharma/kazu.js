@@ -4,6 +4,23 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+### Changed
+
+- Faster threads on Apple silicon, for the JavaScript and WebAssembly engines. These chips mix fast and slow cores, and kazu gave every thread an equal share, so the fast cores finished early and waited. Now each share is cut into up to 8 pieces, and each thread takes another piece when it finishes one. `threads: 'auto'` also uses fewer threads there for light work. Results are still bit-identical at every thread count, and `{ threads: N }` still uses N threads. With `'auto'` in a loop on an M4 (4 fast and 6 slow cores, Node 24), compared with 0.1.0:
+
+  | | 0.1.0 | 0.2.0 |
+  |---|---|---|
+  | `d1`, 100,000, ordinary arrays | 342 µs | 247 µs |
+  | `d1`, 100,000, `kazu.shared` arrays | 179 µs | 113 µs |
+  | Call price, 30,000, ordinary arrays | 335 µs | 200 µs |
+  | Call price, 100,000, ordinary arrays | 802 µs | 687 µs |
+  | Call price, 10,000,000, ordinary arrays | 65.3 ms | 61.0 ms |
+
+  A few small, light calls got slower: `S * K + T` on `kazu.shared` arrays of 30,000 elements went from 9 to 15 µs, and `d1` on ordinary arrays of 3,000 from 10 to 12 µs.
+- On other machines, the thread count is chosen as before and each thread's share is the same size. The one difference is that threads take the shares in whatever order they wake up. This wasn't timed there.
+
 ## [0.1.0] - 2027-01-01
 
 ### Added
