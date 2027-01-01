@@ -4,6 +4,12 @@ All notable changes to kazu.js. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-01
+
+### Changed
+
+- The README compares kazu with NumPy and Numba on newer measurements: with the native engine on a Windows laptop, and with WebAssembly on an Apple M4. The older tables are still there, folded away.
+
 ## [0.3.0] - 2027-01-01
 
 ### Added
