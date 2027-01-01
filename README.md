@@ -25,7 +25,7 @@ JavaScript can't overload `*` or `+` for arrays, so most array libraries make yo
 
 > kazu (数) is Japanese for "number."
 >
-> **Status:** early (0.1.x). The API may change before 1.0. This README describes version 0.1.0; the 0.0.1 release has only `+ - * /`. Feedback is very welcome.
+> **Status:** early (0.1.x). The API may change before 1.0. Feedback is very welcome.
 
 ## Install
 
